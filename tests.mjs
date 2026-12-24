@@ -36,3 +36,21 @@ test('分级失败转人工并提醒',async()=>{
  const t=await intake(normal,{...demo,priority:()=>{throw Error('offline')}})
  assert.ok(t.alerted && !t.dispatch)
 })
+
+test('厨房水龙头进入真实研判并保留急修信号',async()=>{
+ const t=await intake('厨房水龙头漏水，影响一户',demo)
+ assert.equal(t.fields.fault,'水龙头漏水')
+ assert.equal(t.owner.scope,'户内')
+ assert.match(t.owner.basis,/R-HOME-01/)
+ assert.ok(t.alerted)
+})
+test('户内发现公共立管漏水保留冲突证据',async()=>{
+ const t=await intake('厨房公共给水立管漏水，影响多户',demo)
+ assert.equal(t.owner.scope,'待核实')
+ assert.equal(t.stage,'待人工核实')
+})
+test('漏点未知不推定户内责任',async()=>{
+ const t=await intake('家里漏水，漏点不清楚',demo)
+ assert.equal(t.owner.scope,'待核实')
+ assert.ok(t.alerted)
+})

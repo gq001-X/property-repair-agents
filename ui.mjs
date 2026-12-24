@@ -9,7 +9,7 @@ function button(parent,title,fn){
   b.onclick=fn
   parent.append(b)
 }
-for(const sample of ['三楼走廊灯坏了','电梯有人被困','家里漏水，要求赔偿','报修']){
+for(const sample of ['三楼走廊灯坏了','厨房水龙头漏水，影响一户','电梯有人被困','家里漏水，要求赔偿','报修']){
   button(el('samples'),sample,()=>{el('desc').value=sample})
 }
 async function run(fn){
