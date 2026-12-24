@@ -1,0 +1,38 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {extract,intake,advance,validate,invoke} from './core.mjs'
+import {demo} from './demo.mjs'
+const normal='三楼走廊灯坏了'
+test('空值与长度',()=>{assert.throws(()=>extract(' '));assert.throws(()=>extract('灯'.repeat(801)))})
+test('缺信息追问',()=>assert.equal(extract('报修').questions.length,3))
+test('权限校验',()=>assert.throws(()=>validate({agent:'priority',permission:'写入'})))
+test('不等责任结果就提醒',async()=>{
+ let hit=false
+ const t=await intake('电梯有人被困',{...demo,ownership:c=>{assert.ok(hit);return demo.ownership(c)}},()=>{hit=true})
+ assert.ok(hit && t.alerted && !t.dispatch)
+})
+test('漏水和费用',async()=>{const t=await intake('家里漏水，要求赔偿',demo);assert.ok(t.alerted&&t.fields.money&&t.stage==='待人工核实')})
+test('无可用工种',async()=>assert.equal((await intake('走廊堵塞',demo)).stage,'待人工核实'))
+test('超时留痕',async()=>{const t={stage:'受理',log:[]};assert.equal(await invoke(t,{priority:()=>new Promise(()=>{})},'priority',extract(normal),12),null);assert.equal(t.log[0].result,'转人工')})
+test('无效委托输出',async()=>assert.equal((await intake(normal,{...demo,ownership:()=>({})})).stage,'待人工核实'))
+for(const [feedback,proof,result] of [['已解决',true,'待确认结单'],['未解决',true,'待确认返修'],['已解决',false,'待人工核实']]){
+ test(result,async()=>{
+  const t=await intake(normal,demo)
+  assert.equal(t.dispatch.trade,'电工')
+  await assert.rejects(advance(t,'确认结单',demo))
+  await advance(t,'确认派工',demo)
+  await advance(t,'核验回访',demo,{feedback,proof})
+  assert.equal(t.stage,result)
+  if(result==='待确认结单'){await advance(t,'确认结单',demo);assert.equal(t.stage,'已结单')}
+  if(result==='待确认返修'){const id=t.id;await advance(t,'确认返修',demo);assert.equal(t.id,id);assert.equal(t.stage,'待确认派工')}
+ })
+}
+test('明确否定与电话脱敏',()=>{
+ const fields=extract('三楼走廊灯坏了，没有停电，13800000000')
+ assert.equal(fields.urgent,false)
+ assert.ok(!JSON.stringify(fields).includes('13800000000'))
+})
+test('分级失败转人工并提醒',async()=>{
+ const t=await intake(normal,{...demo,priority:()=>{throw Error('offline')}})
+ assert.ok(t.alerted && !t.dispatch)
+})
