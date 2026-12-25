@@ -54,3 +54,11 @@ test('漏点未知不推定户内责任',async()=>{
  assert.equal(t.owner.scope,'待核实')
  assert.ok(t.alerted)
 })
+
+test('演示入口使用住户沟通模块并保留费用复核',async()=>{
+ const t=await intake('三楼走廊灯坏了，要求赔偿',demo)
+ assert.match(t.notice.draft,/等待管家确认派工/)
+ await advance(t,'确认派工',demo)
+ assert.match(t.notice.draft,/已确认安排电工/)
+ assert.match(t.notice.draft,/费用与赔偿事项需由管家审核/)
+})
