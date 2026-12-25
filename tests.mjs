@@ -73,3 +73,13 @@ test('演示入口匹配水暖工并拦截全忙和休班工种',async()=>{
  assert.equal(gas.stage,'待人工核实')
  await assert.rejects(advance(gas,'确认派工',demo))
 })
+
+test('演示回访接入正式模块，住户未回复时禁止结单',async()=>{
+ const {followup}=await import('./agents/followup.mjs')
+ assert.equal(demo.followup,followup)
+ const t=await intake('三楼走廊灯坏了',demo)
+ await advance(t,'确认派工',demo)
+ await advance(t,'核验回访',demo,{proof:true,feedback:'未回复'})
+ assert.equal(t.stage,'待人工核实')
+ await assert.rejects(advance(t,'确认结单',demo))
+})

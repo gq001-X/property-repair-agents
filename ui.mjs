@@ -39,7 +39,7 @@ function render(){
   const next={'待确认派工':'确认派工','待确认返修':'确认返修','待确认结单':'确认结单'}[t.stage]
   if(next)button(a,next,()=>run(()=>advance(t,next,demo)))
   if(t.stage==='已派工'){
-    for(const [title,proof,feedback] of [['有凭据，住户确认已解决',true,'已解决'],['住户反馈未解决',true,'未解决'],['缺少完工凭据',false,'已解决']]){
+    for(const [title,proof,feedback] of [['有凭据，住户确认已解决',true,'已解决'],['住户反馈未解决',true,'未解决'],['缺少完工凭据',false,'已解决'],['住户未回复',true,'未回复']]){
       button(a,title,()=>run(()=>advance(t,'核验回访',demo,{proof,feedback})))
     }
   }
