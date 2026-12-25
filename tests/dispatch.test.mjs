@@ -215,7 +215,7 @@ test('正常场景：三楼走廊灯坏了推荐电工并等待管家确认', as
   assert.equal(t.risk.level, '普通')
   assert.equal(t.stage, '待确认派工')
   assert.deepEqual(t.dispatch, { trade: '电工', candidate: '模拟电工 A' })
-  assert.match(t.notice.draft, /待确认派工/)
+  assert.match(t.notice.draft, /等待管家确认派工/)
 
   const log = t.log.find(entry => entry.agent === 'dispatch')
   assert.equal(log.result, '完成')

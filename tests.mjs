@@ -62,3 +62,14 @@ test('演示入口使用住户沟通模块并保留费用复核',async()=>{
  assert.match(t.notice.draft,/已确认安排电工/)
  assert.match(t.notice.draft,/费用与赔偿事项需由管家审核/)
 })
+
+test('演示入口匹配水暖工并拦截全忙和休班工种',async()=>{
+ const water=await intake('厨房水龙头漏水，影响一户',demo)
+ assert.equal(water.dispatch.trade,'水暖工')
+ assert.equal(water.dispatch.candidate,'无人可派')
+ assert.equal(water.stage,'待人工核实')
+ const gas=await intake('厨房燃气泄漏，影响一户',demo)
+ assert.equal(gas.dispatch.candidate,'无人可派')
+ assert.equal(gas.stage,'待人工核实')
+ await assert.rejects(advance(gas,'确认派工',demo))
+})
