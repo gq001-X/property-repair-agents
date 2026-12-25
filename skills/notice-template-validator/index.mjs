@@ -1,0 +1,115 @@
+/* 通知生成与校验器 Skill · CASE 12 · 刘子杰
+ * 分层设计：
+ *   工具函数层 —— 隐私泄露、未确认到场时间、赔偿承诺三类校验，可独立调用、独立测试；
+ *   模板层 —— 按工单阶段选择模板并填入已确认信息；
+ *   业务判断层 —— buildNoticeDraft 组合模板与校验，产出住户通知草稿。
+ * 所有话术均为演示环境内的虚构模板，不发送真实消息、不访问住户资料。
+ */
+
+/* ===== 通知模板（按工单阶段） ===== */
+
+export const NOTICE_TEMPLATES = Object.freeze({
+  '待补充': '您的报修已登记，还需要补充故障位置、现象和影响范围，管家会尽快与您确认。',
+  '已受理': '您的报修已受理，正在安排研判，请留意后续通知。',
+  '待人工核实': '您的报修需要人工核实责任与处理方式，管家会与您联系确认。',
+  '待确认派工': '您的报修已完成研判，建议安排{trade}上门处理，正在等待管家确认派工。',
+  '已派工': '已确认安排{trade}上门处理您的报修，请注意保持联系畅通。',
+  '待确认返修': '您反馈的问题仍未解决，返修建议已记录并关联原工单，正在等待管家确认重新派工。',
+  '待确认结单': '维修已完成且您已确认恢复，结单建议已提交，管家确认后工单将归档。',
+  '已结单': '您的报修工单已完成并结单，感谢您的配合与反馈。',
+})
+
+export const MANAGER_REVIEW_SUFFIX = '费用与赔偿事项需由管家审核后答复，我们不会单方面作出承诺。'
+
+/* ===== 校验规则（可独立调用的工具函数） ===== */
+
+export const PHONE_PATTERN = /1[3-9]\d{9}/g
+
+/** 隐私泄露：草稿中不得出现手机号等联系方式。 */
+export function detectPrivacyLeakage(draft) {
+  if (typeof draft !== 'string') return []
+  const leaks = []
+  if (PHONE_PATTERN.test(draft)) leaks.push('草稿中出现手机号，属于住户隐私')
+  PHONE_PATTERN.lastIndex = 0
+  return leaks
+}
+
+/** 未经确认的到场时间：管家未确认派工前，草稿不得承诺具体时间。 */
+export function detectUnconfirmedVisitTime(draft) {
+  if (typeof draft !== 'string') return []
+  const issues = []
+  if (/今天|明天|后天|上午|下午|晚上|小时|分钟|马上|立即上门/.test(draft))
+    issues.push('草稿含未经管家确认的具体到场时间表述')
+  return issues
+}
+
+/** 赔偿承诺：草稿不得出现未经管家审核的赔偿承诺。 */
+export function detectCompensationPromise(draft) {
+  if (typeof draft !== 'string') return []
+  const issues = []
+  if (/(一定|保证|承诺|必然|免费).{0,8}(赔偿|赔付|补偿|维修)|(赔偿|赔付|补偿).{0,4}(由我们|由物业)(承担|负责)|(由我们|由物业).{0,10}(赔偿|赔付|补偿)/.test(draft))
+    issues.push('草稿含未经审核的赔偿承诺')
+  return issues
+}
+
+/** 汇总校验：返回问题清单。 */
+export function findDraftIssues(draft) {
+  return [
+    ...detectPrivacyLeakage(draft),
+    ...detectUnconfirmedVisitTime(draft),
+    ...detectCompensationPromise(draft),
+  ]
+}
+
+/* ===== 模板层 ===== */
+
+/** 按工单阶段选择模板；阶段未知时回落到人工核实话术。 */
+export function selectTemplate(stage) {
+  return NOTICE_TEMPLATES[stage] || NOTICE_TEMPLATES['待人工核实']
+}
+
+/** 把已确认信息填入模板；工种未知或待核实时显示"相关维修人员"。 */
+export function fillTemplate(template, info) {
+  const trade = info.trade && info.trade !== '待核实' ? info.trade : '相关维修人员'
+  return template.replace('{trade}', trade)
+}
+
+/* ===== 业务判断层 ===== */
+
+/**
+ * 生成住户通知草稿：
+ *  - 按阶段选择模板并填入工种；
+ *  - 涉及费用和赔偿时提示管家复核；
+ *  - 生成后立即校验，有问题时把草稿标注为待修改。
+ * 输入 { fault, trade, money, stage }，字段均为允许读取范围；返回
+ * { draft, needsManagerReview, issues }，draft 恒为非空字符串。
+ */
+export function buildNoticeDraft(input = {}) {
+  const context = input && typeof input === 'object' && !Array.isArray(input) ? input : {}
+  const stage = typeof context.stage === 'string' && context.stage ? context.stage : ''
+  const trade = typeof context.trade === 'string' && context.trade.trim() ? context.trade.trim() : ''
+  const money = context.money === true
+
+  let draft = fillTemplate(selectTemplate(stage), { trade })
+  if (money) draft += MANAGER_REVIEW_SUFFIX
+
+  const issues = findDraftIssues(draft)
+  if (issues.length) draft = '【待修改，请管家复核】' + draft + '（问题：' + issues.join('；') + '）'
+
+  return {
+    draft,
+    needsManagerReview: money || issues.length > 0,
+    issues,
+  }
+}
+
+/** 按工单编号关联的只读校验入口：仅校验草稿内容，不做修改。 */
+export function validateNotice(input = {}) {
+  const result = buildNoticeDraft(input)
+  return {
+    draft: result.draft,
+    needsManagerReview: result.needsManagerReview,
+    issues: result.issues,
+    valid: result.draft.trim().length > 0 && result.issues.length === 0,
+  }
+}
