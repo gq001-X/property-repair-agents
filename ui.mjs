@@ -88,7 +88,7 @@ function renderDecision() {
   decisionRow(owner?.scope || '责任待核实', owner?.basis || '请管家现场核实')
   if (dispatch) {
     const detail = inspectDispatch({ fault: fields.fault, scope: owner.scope, level: risk.level })
-    const name = dispatch.candidate === '无人可派' ? '无人可派' : dispatch.trade + ' · ' + dispatch.candidate
+    const name = dispatch.trade + ' · ' + dispatch.candidate
     const advice = ticket.stage === '待确认派工' || dispatch.candidate === '无人可派' ?
       detail.reason : '管家已确认派工'
     decisionRow(name, advice)

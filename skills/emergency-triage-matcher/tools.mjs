@@ -8,7 +8,7 @@ const SIGNAL_DEFINITIONS = Object.freeze([
   Object.freeze({
     key: 'elevatorTrap',
     label: '电梯困人',
-    pattern: /被困|困在|困住|困人|出不来|被关|被锁|被卡在|无法出来|没法出来|出不去|无法出去|关在里面|关在电梯|困里面|关在里边|困于|困着|困了人|被夹住|走不出来|没法出去|无法离开/g,
+    pattern: /被困|困在|困住|困人|出不来|被关|被锁|被卡在|无法出来|没法出来|出不去|无法出去|关在里面|关在电梯|困里面|关在里边|困于|困着|被夹住|夹人|夹住|(?:困了|关着|锁着|卡着|困有)(?:[一二三四五六七八九十两几\d]+[个位名]?)?(?:人|乘客|住户|老人|小孩|孩子)|走不出来|没法出去|无法离开/g,
   }),
   Object.freeze({
     key: 'gasLeak',
@@ -28,17 +28,17 @@ const SIGNAL_DEFINITIONS = Object.freeze([
   Object.freeze({
     key: 'leakage',
     label: '漏水',
-    pattern: /漏水|渗水|渗漏|返水|积水|滴水|冒水|跑水|漏着水|漏了水|水管爆裂|爆管|水管破裂|往下淌水|往下流水|水往外喷/g,
+    pattern: /漏水|渗水|渗漏|返水|积水|滴水|冒水|跑水|漏着水|漏了水|水管爆裂|爆管|水管破裂|往下淌水|往下流水|水往外喷|(?:水管|管道|立管|阀门)(?:在|一直在|正在)?(?:喷水|爆了|裂了)/g,
   }),
   Object.freeze({
     key: 'persistentLeak',
     label: '持续或大量漏水迹象',
-    pattern: /(?:持续|一直|不停|不断|反复|严重|大量|大面积)(?:在)?(?:漏水|积水|渗水|滴水|冒水|往下滴水)|(?:漏水|滴水)(?:不止|不停|未停|很严重)|喷涌|水管爆裂|爆管|水管破裂|水往外喷/g,
+    pattern: /(?:持续|一直|不停|不断|反复|严重|大量|大面积)(?:在)?(?:漏水|积水|渗水|滴水|冒水|往下滴水)|(?:漏水|滴水)(?:不止|不停|未停|很严重)|喷涌|水管爆裂|爆管|水管破裂|水往外喷|(?:水管|管道|立管|阀门)(?:在|一直在|正在)?(?:喷水|爆了|裂了)/g,
   }),
   Object.freeze({
     key: 'wideImpact',
     label: '大面积影响范围',
-    pattern: /大面积|整栋楼?|全楼|整幢楼?|整个小区|全小区|整(?:个)?单元|多户|多个单元|多人|(?:[两二三四五六七八九十]+|[2-9]|\d{2,})\s*个?(?:户|人)/g,
+    pattern: /大面积|整栋楼?|整楼|全楼|整幢楼?|整个小区|全小区|整(?:个)?单元|多户|多个单元|多人|(?:[两二三四五六七八九十]+|[2-9]|\d{2,})\s*个?(?:户|人)/g,
   }),
 ])
 
@@ -153,6 +153,9 @@ function scanText(text) {
         // 电梯和被困描述可能分属两句，不能把普通的门锁故障判成困梯。
         if (definition.key === 'elevatorTrap' && !hasLift &&
             !/被困|困人|困住|出不来/.test(match[0])) continue
+        const before = clause.slice(0, match.index)
+        if (definition.key === 'outage' &&
+            /(?:手机|电池|充电宝|笔记本|遥控器|电动车)(?:快|已经|突然|也)?$/.test(before)) continue
         const start = match.index
         const end = start + match[0].length
         clauseMentions.push({
@@ -182,9 +185,9 @@ function scanText(text) {
 
   // “电梯突然停了，里面有两个人”需要同时满足停梯和有人两个条件。
   if (hasLift && !mentions.some(item => item.key === 'elevatorTrap')) {
-    const stopped = /卡住|卡在|不动|故障|打不开|停住|停在|停运|停了|停摆|没反应|突然停|不运行/
-    const occupied = /(?:里面|里边|电梯里|轿厢内|梯内|电梯内)(?:还)?有(?:[一二三四五六七八九十两\d]+个?)?人|有人在里面|有人在电梯里/
-    const empty = /没人|没有人|无人|空梯|已(?:经)?脱困|已(?:经)?救出|人都出来了/
+    const stopped = /卡住|卡在|不动|故障|打不开|停住|停在|停运|停了|停摆|没反应|突然停|不运行|坏了|无法启动/
+    const occupied = /(?:里面|里边|电梯里|轿厢内|梯内|电梯内)(?:还)?有?(?:[一二三四五六七八九十两几\d]+[个位名]?)?(?:人|乘客|老人|小孩|孩子)|有人在里面|有人在电梯里/
+    const empty = /没人|没有人|无人|空梯|已(?:经)?(?:脱困|救出|出来|离开)|人都出来了/
     if (stopped.test(text) && occupied.test(text)) {
       mentions.push({ key: 'elevatorTrap', label: '电梯困人', text: '停梯且有人', negated: empty.test(text) })
     }

@@ -30,7 +30,7 @@ function mainFault(text, signals, impact) {
   }
   if (has('outage')) {
     if (/整栋|整幢/.test(impact)) return '整栋停电'
-    if (/全楼/.test(impact)) return '全楼停电'
+    if (/全楼|整楼/.test(impact)) return '全楼停电'
     if (/整(?:个)?单元/.test(impact)) return '整单元停电'
     if (/全小区|整个小区/.test(impact)) return '全小区停电'
     return '停电'
