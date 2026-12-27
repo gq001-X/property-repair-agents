@@ -83,3 +83,13 @@ test('演示回访接入正式模块，住户未回复时禁止结单',async()=>
  assert.equal(t.stage,'待人工核实')
  await assert.rejects(advance(t,'确认结单',demo))
 })
+
+test('演示页接入急修模块，正常、缺项急修与否定信号分开处理',async()=>{
+ const {priority}=await import('./agents/priority.mjs')
+ assert.equal(demo.priority,priority)
+ for(const [desc,alerted] of [['三楼走廊灯坏了',false],['电梯有人被困',true],['三楼走廊灯坏了，没有停电',false],['厨房燃气泄漏，影响一户',true]]){
+  const t=await intake(desc,demo)
+  assert.equal(t.alerted,alerted)
+  assert.match(t.risk.basis,/建议响应时限/)
+ }
+})

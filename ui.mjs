@@ -32,7 +32,7 @@ function render(){
   el('id').textContent='工单 '+t.id
   el('facts').textContent='位置：'+(f.location||'待补充')+'　现象：'+(f.fault||'待补充')+'　影响：'+(f.impact||'待补充')
   el('question').textContent=f.questions.join(' ')
-  el('decision').textContent=[t.owner?.scope,t.owner?.basis,t.risk?.level,t.dispatch?.trade,t.dispatch?.candidate].filter(Boolean).join(' · ')
+  el('decision').textContent=[t.owner?.scope,t.owner?.basis,t.risk?.level,t.risk?.basis,t.dispatch?.trade,t.dispatch?.candidate].filter(Boolean).join(' · ')
   el('draft').textContent='待审核草稿：'+(t.notice?.draft||'请管家人工起草')
   const a=el('actions')
   a.replaceChildren()
