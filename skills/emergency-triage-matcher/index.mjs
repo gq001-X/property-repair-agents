@@ -49,7 +49,7 @@ function buildAssessment({
   } else if (ruleId === 'P-U-01') {
     reason = conflictingUrgent
       ? '收到 urgent=true 风险标记，但文本同时含否定描述；按安全优先原则升级并转人工核实。'
-      : '未命中具体急修条款，但收到 urgent=true 风险标记；按安全优先原则升级并转人工核实。'
+      : '受理时发现险情，按急修优先处理，请值班人员核实影响范围。'
   } else {
     reason = `命中“${evidenceLabels.join('、')}”，按急修清单升级。`
   }

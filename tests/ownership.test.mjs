@@ -27,7 +27,7 @@ test('规则匹配器检索公共区域规则并保留输入不变', () => {
   assert.equal(getResponsibilityRule(match.ruleId).scope, '公共')
 })
 
-test('公共走廊接入调度器后继续由现有模拟角色处理', async () => {
+test('公共走廊接入调度器后推荐电工并记录责任规则', async () => {
   const ticket = await intake('三楼走廊灯坏了', agents)
 
   assert.equal(ticket.owner.scope, '公共')

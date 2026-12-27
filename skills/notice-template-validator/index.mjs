@@ -8,6 +8,7 @@
 
 /* ===== 通知模板（按工单阶段） ===== */
 
+export const NOTICE_TEMPLATE_VERSION = '1.1'
 export const NOTICE_TEMPLATES = Object.freeze({
   '待补充': '您的报修已登记，还需要补充故障位置、现象和影响范围，管家会尽快与您确认。',
   '已受理': '您的报修已受理，正在安排研判，请留意后续通知。',
@@ -15,7 +16,7 @@ export const NOTICE_TEMPLATES = Object.freeze({
   '待确认派工': '您的报修已完成研判，建议安排{trade}上门处理，正在等待管家确认派工。',
   '已派工': '已确认安排{trade}上门处理您的报修，请注意保持联系畅通。',
   '待确认返修': '您反馈的问题仍未解决，返修建议已记录并关联原工单，正在等待管家确认重新派工。',
-  '待确认结单': '维修已完成且您已确认恢复，结单建议已提交，管家确认后工单将归档。',
+  '待确认结单': '维修已完成且您已确认恢复，结单建议已提交，等待管家确认。',
   '已结单': '您的报修工单已完成并结单，感谢您的配合与反馈。',
 })
 
@@ -29,7 +30,9 @@ export const PHONE_PATTERN = /1[3-9]\d{9}/g
 export function detectPrivacyLeakage(draft) {
   if (typeof draft !== 'string') return []
   const leaks = []
-  if (PHONE_PATTERN.test(draft)) leaks.push('草稿中出现手机号，属于住户隐私')
+  const normalized = draft.normalize('NFKC')
+  if (PHONE_PATTERN.test(normalized.replace(/[\s-]/g, ''))) leaks.push('草稿中出现手机号，属于住户隐私')
+  if (/[\w.+-]+@[\w.-]+|\d{7,}/.test(normalized) && !leaks.length) leaks.push('请去除邮箱、证件号或联系方式')
   PHONE_PATTERN.lastIndex = 0
   return leaks
 }
@@ -47,8 +50,11 @@ export function detectUnconfirmedVisitTime(draft) {
 export function detectCompensationPromise(draft) {
   if (typeof draft !== 'string') return []
   const issues = []
-  if (/(一定|保证|承诺|必然|免费).{0,8}(赔偿|赔付|补偿|维修)|(赔偿|赔付|补偿).{0,4}(由我们|由物业)(承担|负责)|(由我们|由物业).{0,10}(赔偿|赔付|补偿)/.test(draft))
+  const normalized = draft.normalize('NFKC').replace(/\s+/g, '')
+  if (/(一定|保证|承诺|必然|免费).{0,8}(赔偿|赔付|补偿|维修)|(赔偿|赔付|补偿).{0,4}(由我们|由物业)(承担|负责)|(由我们|由物业).{0,10}(赔偿|赔付|补偿)/.test(normalized))
     issues.push('草稿含未经审核的赔偿承诺')
+  else if (/全额赔|免单|无需付费|免费修|直接赔|(?:我们|物业|同意|将会|将|可以|愿意)(?:为您|给您)?(?:赔偿|赔付|补偿)|(?:赔偿|赔付|收费|支付|收取).{0,8}(?:元|块)|(?:住户|您|业主)(?:自行|必须|需要|应当|应|须|需)?(?:付费|承担费用|支付|自费)/.test(normalized))
+    issues.push('请删除费用决定或赔偿承诺，交管家复核')
   return issues
 }
 

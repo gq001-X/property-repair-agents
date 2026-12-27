@@ -14,7 +14,7 @@ import {
   buildNoticeDraft,
 } from '../skills/notice-template-validator/index.mjs'
 
-/* 住户沟通模块接入现有调度器：其他角色沿用 demo.mjs 模拟实现。 */
+/* 用演示页的完整模块组合验证住户沟通接口。 */
 const agents = { ...demo, notice }
 
 /* ===== 工具函数层：可独立调用 ===== */

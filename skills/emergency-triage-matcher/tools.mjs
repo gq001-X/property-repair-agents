@@ -8,60 +8,43 @@ const SIGNAL_DEFINITIONS = Object.freeze([
   Object.freeze({
     key: 'elevatorTrap',
     label: '电梯困人',
-    patterns: Object.freeze([
-      /电梯[^，。；]{0,10}(?:困人|有(?:人|人员)被困|人员被困|有(?:人|人员)?困住|被困|困住|出不来)/g,
-      /(?:困人|有(?:人|人员)被困|人员被困|有人困住|人员困住).{0,8}(?:电梯|轿厢)/g,
-      /(?:困人|有(?:人|人员)被困|人员被困)/g,
-    ]),
+    pattern: /被困|困在|困住|困人|出不来|被关|被锁|被卡在|无法出来|没法出来|出不去|无法出去|关在里面|关在电梯|困里面|关在里边|困于|困着|困了人|被夹住|走不出来|没法出去|无法离开/g,
   }),
   Object.freeze({
     key: 'gasLeak',
     label: '燃气泄漏',
-    patterns: Object.freeze([
-      /燃气泄漏|燃气泄露|煤气泄漏|煤气泄露|天然气泄漏|天然气泄露|燃气味|煤气味|天然气味/g,
-    ]),
+    pattern: /(?:燃气|煤气|天然气)(?:管道|管|灶)?(?:泄漏|泄露|漏气|味|有异味)/g,
   }),
   Object.freeze({
     key: 'smokeOrFire',
     label: '冒烟或火情',
-    patterns: Object.freeze([
-      /冒烟|浓烟|明火|着火|起火|火灾/g,
-    ]),
+    pattern: /冒烟|冒黑烟|冒白烟|浓烟|明火|着火|起火|火灾|烧起来了/g,
   }),
   Object.freeze({
     key: 'outage',
     label: '停电',
-    patterns: Object.freeze([
-      /停电|断电/g,
-    ]),
+    pattern: /停电|断电|没电(?!梯|话|视|池)|没了电|停了电|断了电|没来电|没有电(?!梯|话|视|池)|没法供电|供电中断|供电故障|突然停了电/g,
   }),
   Object.freeze({
     key: 'leakage',
     label: '漏水',
-    patterns: Object.freeze([
-      /漏水|渗水|渗漏|返水|积水/g,
-    ]),
+    pattern: /漏水|渗水|渗漏|返水|积水|滴水|冒水|跑水|漏着水|漏了水|水管爆裂|爆管|水管破裂|往下淌水|往下流水|水往外喷/g,
   }),
   Object.freeze({
     key: 'persistentLeak',
     label: '持续或大量漏水迹象',
-    patterns: Object.freeze([
-      /持续漏水|一直漏水|不停漏水|漏水不止|漏水未停|不断漏水|反复漏水|严重漏水|大量漏水|喷涌|大量积水/g,
-    ]),
+    pattern: /(?:持续|一直|不停|不断|反复|严重|大量|大面积)(?:在)?(?:漏水|积水|渗水|滴水|冒水|往下滴水)|(?:漏水|滴水)(?:不止|不停|未停|很严重)|喷涌|水管爆裂|爆管|水管破裂|水往外喷/g,
   }),
   Object.freeze({
     key: 'wideImpact',
     label: '大面积影响范围',
-    patterns: Object.freeze([
-      /大面积|整栋楼?|全楼|整幢楼?|整个小区|全小区|多户|多个单元|多人|(?:两|二|三|四|五|六|七|八|九|十|\d+)\s*(?:户|人)/g,
-    ]),
+    pattern: /大面积|整栋楼?|全楼|整幢楼?|整个小区|全小区|整(?:个)?单元|多户|多个单元|多人|(?:[两二三四五六七八九十]+|[2-9]|\d{2,})\s*个?(?:户|人)/g,
   }),
 ])
 
-const CLAUSE_BOUNDARY = /(?:[，,。.!！?？;；\n\r]+|但是|不过|而是|但|却)/
-const NEGATION_BEFORE =
-  /(?:没有|没发生|没发现|未见|未发现|未发生|不存在|并非|不是|排除|不再|无|未|没)[^，。；]{0,8}$/
-const NEGATION_AFTER = /^[^，。；]{0,4}(?:已|已经)?(?:排除|解除|确认无|不存在|没有发生)/
+const CLAUSE_BOUNDARY = /(?:[，,。.!！?？;；\n\r]+|但是|不过|而是|但|却|只是|结果|现在|同时)/
+const NEGATION_BEFORE = /(?:没有|没发生|未见|未发现|未发生|不存在|并非|不是|已(?:经)?排除|不再|无|未|没)(?:发现|发生|出现|任何|人员|人|被|大面积|明显|持续|大量|电梯|轿厢|的)*$/
+const NEGATION_AFTER = /^(?:情况|险情|问题|现象)?(?:已|已经)?(?:排除|解除|确认无|不存在|没有发生|恢复供电|修好)/
 
 const EMERGENCY_RULES = [
   Object.freeze({
@@ -145,7 +128,7 @@ const RULE_BY_ID = Object.freeze(
 
 function normalizeText(value) {
   if (typeof value !== 'string') return ''
-  return value.normalize('NFKC').trim().replace(/\s+/g, ' ').slice(0, 500)
+  return value.normalize('NFKC').trim().replace(/[ \t]+/g, ' ')
 }
 
 function normalizeContext(input) {
@@ -160,24 +143,26 @@ function isNegated(clause, start, end) {
 
 function scanText(text) {
   const mentions = []
+  const hasLift = /电梯|轿厢/.test(text)
   const clauses = text.split(CLAUSE_BOUNDARY).map(item => item.trim()).filter(Boolean)
 
   for (const clause of clauses) {
     const clauseMentions = []
     for (const definition of SIGNAL_DEFINITIONS) {
-      for (const pattern of definition.patterns) {
-        for (const match of clause.matchAll(pattern)) {
-          const start = match.index
-          const end = start + match[0].length
-          clauseMentions.push({
-            key: definition.key,
-            label: definition.label,
-            text: match[0],
-            start,
-            end,
-            negated: isNegated(clause, start, end),
-          })
-        }
+      for (const match of clause.matchAll(definition.pattern)) {
+        // 电梯和被困描述可能分属两句，不能把普通的门锁故障判成困梯。
+        if (definition.key === 'elevatorTrap' && !hasLift &&
+            !/被困|困人|困住|出不来/.test(match[0])) continue
+        const start = match.index
+        const end = start + match[0].length
+        clauseMentions.push({
+          key: definition.key,
+          label: definition.label,
+          text: match[0],
+          start,
+          end,
+          negated: isNegated(clause, start, end),
+        })
       }
     }
 
@@ -195,6 +180,15 @@ function scanText(text) {
     }
   }
 
+  // “电梯突然停了，里面有两个人”需要同时满足停梯和有人两个条件。
+  if (hasLift && !mentions.some(item => item.key === 'elevatorTrap')) {
+    const stopped = /卡住|卡在|不动|故障|打不开|停住|停在|停运|停了|停摆|没反应|突然停|不运行/
+    const occupied = /(?:里面|里边|电梯里|轿厢内|梯内|电梯内)(?:还)?有(?:[一二三四五六七八九十两\d]+个?)?人|有人在里面|有人在电梯里/
+    const empty = /没人|没有人|无人|空梯|已(?:经)?脱困|已(?:经)?救出|人都出来了/
+    if (stopped.test(text) && occupied.test(text)) {
+      mentions.push({ key: 'elevatorTrap', label: '电梯困人', text: '停梯且有人', negated: empty.test(text) })
+    }
+  }
   return mentions
 }
 

@@ -1,5 +1,65 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>物业维修与住户服务</title>
-<style>body{margin:0;background:#f3f6f5;color:#193d36;font:16px/1.65 "Microsoft YaHei",sans-serif}main{max-width:900px;margin:auto;padding:4vw}section{background:white;padding:24px;margin:18px 0;border:1px solid #d5dfdb;border-radius:12px}h1,h2{margin:0 0 10px}textarea{width:100%;box-sizing:border-box;font:inherit;padding:12px;border:1px solid #829a92;border-radius:6px}button,select{font:inherit;margin:5px 6px 5px 0;padding:7px 12px;background:white;border:1px solid #bdcfca;border-radius:6px;color:inherit;cursor:pointer}button.primary{color:white;background:#136653}button:hover{border-color:#136653}#alert{color:#a32d13;font-weight:bold}li{overflow-wrap:anywhere;margin:6px 0}small{color:#496760}label{display:block}</style>
-<main><h1>物业维修与住户服务</h1><small>课堂演示 · 请使用虚构信息。派工、通知草稿和值班提醒仅在本页展示，刷新后工单清空。</small>
-<section><form id="form"><label for="desc">报修描述</label><textarea id="desc" rows="3" maxlength="800" required>三楼走廊灯坏了</textarea><div id="samples"></div><button class="primary" type="submit">受理报修</button></form><div id="alert" role="alert"></div></section>
-<section id="result" hidden><h2 id="stage"></h2><small id="id"></small><p id="facts"></p><p id="question"></p><p id="decision"></p><p id="draft"></p><div id="actions"></div><details><summary>查看执行记录</summary><ol id="logs"></ol></details></section></main><script type="module" src="./ui.mjs"></script></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>物业维修与住户服务</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1>物业维修与住户服务</h1>
+      <a href="https://github.com/gq001-X/property-repair-agents/blob/main/doc/验收清单.md">查看验收清单</a>
+    </header>
+    <p class="intro">课堂演示，请使用虚构信息。派工、提醒和审核仅在本页生效，刷新前可导出工单记录。</p>
+    <div class="workspace">
+      <aside>
+        <form id="form">
+          <label for="desc">住户报修</label>
+          <textarea id="desc" rows="3" maxlength="800" placeholder="请说明故障位置、现象和影响范围" required>三楼走廊灯坏了</textarea>
+          <button class="primary" type="submit">受理报修</button>
+        </form>
+        <div id="alert" role="alert"></div>
+        <form id="supplement" hidden>
+          <label for="detail">补充原工单信息</label>
+          <p id="question"></p>
+          <textarea id="detail" rows="2" maxlength="600" placeholder="填写缺失信息" required></textarea>
+          <button class="primary" type="submit">补充并重新研判</button>
+        </form>
+        <p id="error" role="alert"></p>
+        <p id="tip">选择示例填入报修描述</p>
+        <div id="samples"></div>
+      </aside>
+      <section id="result" hidden>
+        <div class="line">
+          <h2 id="stage" aria-live="polite"></h2>
+          <button id="download" type="button">导出工单记录</button>
+        </div>
+        <small id="id"></small>
+        <p id="facts"></p>
+        <div id="decision"></div>
+        <p id="reason"></p>
+        <div id="actions"></div>
+        <section class="review">
+          <div class="line"><h3>住户告知草稿</h3><span id="version"></span></div>
+          <p id="draft"></p>
+          <div id="reviewActions"></div>
+          <form id="edit" hidden>
+            <label for="revision">修改后需重新审核</label>
+            <textarea id="revision" rows="4" maxlength="500" required></textarea>
+            <button type="submit" class="primary">保存修改</button>
+            <button type="button" id="cancel">取消</button>
+          </form>
+          <p id="reviewMessage" role="status"></p>
+        </section>
+        <details id="trace">
+          <summary>查看执行记录</summary>
+          <ol id="logs"></ol>
+        </details>
+      </section>
+    </div>
+  </main>
+  <script type="module" src="./ui.mjs"></script>
+</body>
+</html>

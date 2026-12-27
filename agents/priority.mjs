@@ -14,7 +14,7 @@ function formatBasis(result) {
     parts.push(`已忽略否定描述：${result.negatedSignals.join('、')}`)
   }
   if (result.ruleId === 'P-01') {
-    parts.push('位置缺失不影响先升级，后续仍需补齐位置用于处置')
+    parts.push('先提醒值班人员，位置不详时继续追问')
   }
   if (result.requiresManualReview && result.ruleId !== 'P-NORMAL') {
     parts.push('标记人工复核')

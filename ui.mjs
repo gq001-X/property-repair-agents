@@ -1,52 +1,184 @@
-import {intake,advance} from './core.mjs'
-import {demo} from './demo.mjs'
-const el=id=>document.getElementById(id)
+import { intake, advance, supplement, auditReport, reviewDraft } from './core.mjs'
+import { demo } from './demo.mjs'
+import { inspectDispatch } from './agents/dispatch.mjs'
+
+const el = id => document.getElementById(id)
+const labels = {
+  intake: '报修受理', ownership: '责任研判', priority: '急修预警', dispatch: '维修派工',
+  notice: '住户沟通', followup: '完工回访', router: '编排调度',
+}
 let ticket
-function button(parent,title,fn){
-  const b=document.createElement('button')
-  b.type='button'
-  b.textContent=title
-  b.onclick=fn
-  parent.append(b)
+
+function button(parent, title, onClick, primary = false) {
+  const item = document.createElement('button')
+  item.type = 'button'
+  item.textContent = title
+  item.onclick = onClick
+  if (primary) item.className = 'primary'
+  parent.append(item)
 }
-for(const sample of ['三楼走廊灯坏了','厨房水龙头漏水，影响一户','电梯有人被困','家里漏水，要求赔偿','报修']){
-  button(el('samples'),sample,()=>{el('desc').value=sample})
+
+const samples = [
+  '三楼走廊灯坏了', '三号楼整栋断电了', '电梯卡住了，两个人关在里面',
+  '电梯有人被困', '厨房水龙头漏水，影响一户', '家里漏水，要求赔偿',
+  '厨房公共给水立管漏水，影响多户', '三楼走廊灯坏了，没有停电', '报修',
+]
+for (const sample of samples) {
+  button(el('samples'), sample, () => {
+    el('desc').value = sample
+    el('desc').focus()
+  })
 }
-async function run(fn){
-  el('form').inert=true
-  el('actions').inert=true
-  try{await fn();render()}catch(e){el('alert').textContent=e.message}
-  finally{el('form').inert=false;el('actions').inert=false}
+
+function onAlert(reason) {
+  el('alert').textContent = '已提醒模拟值班端 · ' + reason
 }
-el('form').onsubmit=e=>{
-  e.preventDefault()
-  el('result').hidden=true
-  el('alert').textContent=''
-  run(async()=>{ticket=await intake(el('desc').value,demo,reason=>{
-    el('alert').textContent='已提醒模拟值班端 · '+reason
-  })})
+
+async function run(operation) {
+  const workspace = document.querySelector('.workspace')
+  if (workspace.inert) return
+  workspace.inert = true
+  el('error').textContent = ''
+  try {
+    const previousId = ticket?.id
+    await operation()
+    render()
+    if (matchMedia('(max-width: 850px)').matches) {
+      const target = ticket.stage === '待补充' ? 'supplement' : 'result'
+      const firstAlert = ticket.alerted && ticket.id !== previousId
+      el(firstAlert ? 'alert' : target).scrollIntoView({ block: 'start' })
+    }
+  } catch (error) {
+    el('error').textContent = error.message
+  } finally {
+    workspace.inert = false
+  }
 }
-function render(){
-  const t=ticket,f=t.fields
-  el('stage').textContent=t.stage
-  el('id').textContent='工单 '+t.id
-  el('facts').textContent='位置：'+(f.location||'待补充')+'　现象：'+(f.fault||'待补充')+'　影响：'+(f.impact||'待补充')
-  el('question').textContent=f.questions.join(' ')
-  el('decision').textContent=[t.owner?.scope,t.owner?.basis,t.risk?.level,t.risk?.basis,t.dispatch?.trade,t.dispatch?.candidate].filter(Boolean).join(' · ')
-  el('draft').textContent='待审核草稿：'+(t.notice?.draft||'请管家人工起草')
-  const a=el('actions')
-  a.replaceChildren()
-  const next={'待确认派工':'确认派工','待确认返修':'确认返修','待确认结单':'确认结单'}[t.stage]
-  if(next)button(a,next,()=>run(()=>advance(t,next,demo)))
-  if(t.stage==='已派工'){
-    for(const [title,proof,feedback] of [['有凭据，住户确认已解决',true,'已解决'],['住户反馈未解决',true,'未解决'],['缺少完工凭据',false,'已解决'],['住户未回复',true,'未回复']]){
-      button(a,title,()=>run(()=>advance(t,'核验回访',demo,{proof,feedback})))
+
+el('form').onsubmit = event => {
+  event.preventDefault()
+  run(async () => {
+    ticket = await intake(el('desc').value, demo, onAlert)
+    el('detail').value = ''
+    el('trace').open = false
+  })
+}
+
+el('supplement').onsubmit = event => {
+  event.preventDefault()
+  run(async () => {
+    ticket = await supplement(ticket, el('detail').value, demo, onAlert)
+    el('detail').value = ''
+  })
+}
+
+function decisionRow(title, detail, urgent = false) {
+  const row = document.createElement('p')
+  const heading = document.createElement('strong')
+  heading.textContent = title
+  row.append(heading, detail)
+  if (urgent) row.className = 'urgent'
+  el('decision').append(row)
+}
+
+function renderDecision() {
+  const { fields, owner, risk, dispatch } = ticket
+  el('decision').replaceChildren()
+  decisionRow(risk?.level || '分级异常', risk?.basis || '请值班人员人工复核', ticket.alerted)
+  decisionRow(owner?.scope || '责任待核实', owner?.basis || '请管家现场核实')
+  if (dispatch) {
+    const detail = inspectDispatch({ fault: fields.fault, scope: owner.scope, level: risk.level })
+    const name = dispatch.candidate === '无人可派' ? '无人可派' : dispatch.trade + ' · ' + dispatch.candidate
+    const advice = ticket.stage === '待确认派工' || dispatch.candidate === '无人可派' ?
+      detail.reason : '管家已确认派工'
+    decisionRow(name, advice)
+  }
+  el('reason').textContent = ticket.stage === '待确认派工' ? '' : ticket.reason
+}
+
+function renderActions() {
+  const actions = el('actions')
+  actions.replaceChildren()
+  const next = { '待确认派工': '确认派工', '待确认返修': '确认返修', '待确认结单': '确认结单' }[ticket.stage]
+  if (next) button(actions, next, () => run(() => advance(ticket, next, demo)), true)
+  if (ticket.stage === '已派工') {
+    const choices = [
+      ['有凭据，住户确认已解决', true, '已解决'], ['住户反馈未解决', true, '未解决'],
+      ['缺少完工凭据', false, '已解决'], ['住户未回复', true, '未回复'],
+    ]
+    for (const [title, proof, feedback] of choices) {
+      button(actions, title, () => run(() => advance(ticket, '核验回访', demo, { proof, feedback })))
     }
   }
-  el('logs').replaceChildren(...t.log.map(l=>{
-    const li=document.createElement('li')
-    li.textContent=[l.time,l.agent,l.result,l.basis].join(' · ')
-    return li
-  }))
-  el('result').hidden=false
+}
+
+function renderReview() {
+  const actions = el('reviewActions')
+  const revision = ticket.noticeRevision
+  actions.replaceChildren()
+  el('edit').hidden = true
+  el('reviewMessage').textContent = ''
+  el('draft').textContent = ticket.notice?.draft || '告知模块异常，请管家人工起草。'
+  el('version').textContent = ticket.notice ? 'V' + revision + ' · ' + ticket.reviewState : '需人工起草'
+  if (!ticket.notice) return
+  if (ticket.reviewState === '待审核') {
+    for (const action of ['审核通过', '退回修改']) {
+      button(actions, action, () => run(() => reviewDraft(ticket, action, revision)))
+    }
+  }
+  button(actions, '编辑草稿', () => {
+    el('edit').hidden = false
+    el('revision').value = ticket.notice.draft
+    el('revision').focus()
+    actions.replaceChildren()
+  })
+  el('edit').onsubmit = event => {
+    event.preventDefault()
+    try {
+      reviewDraft(ticket, '保存修改', revision, el('revision').value)
+      render()
+    } catch (error) {
+      el('reviewMessage').textContent = error.message
+    }
+  }
+}
+el('cancel').onclick = renderReview
+
+function logItem(record) {
+  const li = document.createElement('li')
+  const title = document.createElement('strong')
+  const revision = record.version ? ' · V' + record.version.revision : ''
+  title.textContent = [labels[record.agent] || record.agent, record.result + revision, record.stage].join(' · ')
+  const summary = document.createElement('small')
+  summary.textContent = [new Date(record.time).toLocaleTimeString('zh-CN'), record.rule].filter(Boolean).join(' · ')
+  const output = record.output
+  const detail = output?.basis || output?.draft || output?.suggestion || record.basis
+  li.append(title, summary, output?.trade ? output.trade + ' · ' + output.candidate : detail)
+  return li
+}
+
+function render() {
+  const fields = ticket.fields
+  el('stage').textContent = ticket.stage
+  el('id').textContent = '工单 ' + ticket.id
+  el('facts').textContent = '位置：' + (fields.location || '待补充') +
+    '　现象：' + (fields.fault || '待补充') + '　影响：' + (fields.impact || '待补充')
+  el('supplement').hidden = ticket.stage !== '待补充'
+  el('question').textContent = fields.questions.join(' ')
+  if (!ticket.alerted) el('alert').textContent = ''
+  renderDecision()
+  renderActions()
+  renderReview()
+  el('logs').replaceChildren(...ticket.log.map(logItem))
+  el('result').hidden = false
+}
+
+el('download').onclick = () => {
+  const report = JSON.stringify(auditReport(ticket), null, 2)
+  const url = URL.createObjectURL(new Blob([report], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = '工单记录-' + ticket.id + '.json'
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

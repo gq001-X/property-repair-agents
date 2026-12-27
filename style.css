@@ -1,0 +1,84 @@
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  color: #193d36;
+  background: #f1f5f3;
+  font: 16px/1.65 "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+main { max-width: 1200px; margin: auto; padding: 34px 28px 64px }
+header, .line { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: clamp(24px, 3vw, 32px); letter-spacing: .02em }
+h2 { font-size: 24px }
+h3, label { font-size: 18px; font-weight: 650 }
+a, summary { color: #0c6656; text-underline-offset: .25em }
+.intro, #id, #tip, small, #version { color: #49675f; font-size: 14px }
+.intro { margin: 6px 0 24px }
+.workspace { display: grid; grid-template-columns: minmax(320px, 35fr) minmax(0, 65fr); align-items: start; gap: 22px }
+aside, #result {
+  background: white;
+  border: 1px solid #d4e0db;
+  border-radius: 15px;
+  padding: 24px;
+  box-shadow: 0 5px 15px #183d3505;
+  overflow-wrap: anywhere;
+}
+main:has(#result[hidden]) { max-width: 836px }
+.workspace:has(#result[hidden]) { grid-template-columns: 1fr }
+textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  color: inherit;
+  font: inherit;
+  padding: 12px;
+  margin: 10px 0 12px;
+  border: 1px solid #9eb4ad;
+  border-radius: 8px;
+}
+button {
+  font: inherit;
+  font-size: 15px;
+  padding: 7px 13px;
+  background: white;
+  border: 1px solid #b8cdc6;
+  border-radius: 7px;
+  color: #165344;
+  cursor: pointer;
+}
+button:hover { background: #eaf5f0; border-color: #438876 }
+:focus-visible { outline: 3px solid #db922e; outline-offset: 2px }
+.primary { color: white; background: #0d6b58; border-color: #0d6b58 }
+.primary:hover { background: #095443 }
+aside .primary { width: 100%; font-weight: 600; padding: 10px }
+#tip { margin: 20px 0 8px }
+#samples, #actions, #reviewActions { display: flex; gap: 8px; flex-wrap: wrap }
+#samples button { font-size: 14px; padding: 5px 10px; text-align: left }
+#alert:not(:empty), #error:not(:empty), #reviewMessage:not(:empty) {
+  margin-top: 16px; background: #fff0e6; border-left: 4px solid #b54514;
+  padding: 10px 13px; color: #90300a; font-weight: 600;
+}
+#facts { padding: 14px 0; font-weight: 600 }
+#decision { display: grid; gap: 8px }
+#decision p { padding: 9px 13px; background: #f3f7f5; border-radius: 8px; font-size: 15px }
+#decision strong { margin-right: 10px }
+#decision .urgent { color: #872a07; background: #fff1e8 }
+#reason:not(:empty) { margin-top: 12px; font-weight: 600 }
+#actions:not(:empty) { margin-top: 12px }
+.review, #trace, #supplement { border-top: 1px solid #dae5e0; padding-top: 16px; margin-top: 18px }
+#draft, #question { margin: 8px 0 12px }
+#version { font-weight: 600 }
+summary { cursor: pointer; font-weight: 600 }
+ol { padding-inline-start: 1.8em }
+li { margin: 14px 0; font-size: 14px }
+li strong, li small { display: block }
+li small { margin: 2px 0; font-size: 13px }
+@media (max-width: 850px) {
+  main { padding: 20px 14px 40px }
+  .workspace { grid-template-columns: minmax(0, 1fr); gap: 14px }
+  aside, #result { padding: 16px }
+  .intro { margin-bottom: 14px }
+  .workspace:has(#result:not([hidden])) #samples { max-height: 100px; overflow-y: auto }
+  #samples button { min-height: 38px }
+  #id { font-size: 12px }
+}

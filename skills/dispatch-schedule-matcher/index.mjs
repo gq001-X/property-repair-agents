@@ -24,7 +24,7 @@ export const TRADE_SKILLS = Object.freeze([
   Object.freeze({
     trade: '电工',
     duty: '照明、配电线路与停送电',
-    patterns: Object.freeze([/灯|照明|停电|跳闸|电路|线路|导线|电线|插座|开关|配电|电表|漏电/]),
+    patterns: Object.freeze([/灯|照明|停电|断电|跳闸|电路|线路|导线|电线|插座|开关|配电|电表|漏电/]),
   }),
   Object.freeze({
     trade: '水暖工',
