@@ -8,6 +8,9 @@ export function extract(text) {
   const impact = clean.match(/整栋|全楼|多户|一户|多人|\d+人|走廊|楼道|家里|户内/)?.[0] || ''
   const questions = []
   if (!location) questions.push('故障在哪栋楼、哪一层或哪个区域？')
+  if (location === '电梯' && fault.startsWith('电梯') && !/[一二三四五六七八九十\dA-Za-z]+(?:号楼|栋|座|单元|楼|层|号梯)/.test(clean)) {
+    questions.push('被困电梯在哪栋楼、哪个单元？如知道电梯编号或所在楼层，请一并提供。')
+  }
   if (!fault) questions.push('具体发生了什么故障？')
   if (!impact) questions.push('影响一户、多户还是公共区域？')
   return {location, fault, impact, questions, urgent:/被困|困人|困住|出不来|漏水|停电|冒烟|燃气泄漏/.test(signal), money:/费用|收费|赔偿|赔付/.test(clean)}

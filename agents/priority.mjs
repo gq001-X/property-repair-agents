@@ -8,7 +8,7 @@ import { assessPriority } from '../skills/emergency-triage-matcher/index.mjs'
 
 function formatBasis(result) {
   const parts = [
-    `规则 ${result.ruleId}（${result.ruleTitle}）：${result.reason}`,
+    `规则 ${result.ruleId}（${result.ruleTitle}）：${result.reason.replace(/。$/, '')}`,
   ]
   if (result.negatedSignals.length) {
     parts.push(`已忽略否定描述：${result.negatedSignals.join('、')}`)
