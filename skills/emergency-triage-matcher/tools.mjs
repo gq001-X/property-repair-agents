@@ -46,6 +46,14 @@ const CLAUSE_BOUNDARY = /(?:[，,。.!！?？;；\n\r]+|但是|不过|而是|但
 const NEGATION_BEFORE = /(?:没有|没发生|未见|未发现|未发生|不存在|并非|不是|已(?:经)?排除|不再|无|未|没)(?:发现|发生|出现|任何|人员|人|被|大面积|明显|持续|大量|电梯|轿厢|的)*$/
 const NEGATION_AFTER = /^(?:情况|险情|问题|现象)?(?:已|已经)?(?:排除|解除|确认无|不存在|没有发生|恢复供电|修好)/
 
+// 只在困人信号前识别被否定的乘客，避免把否定扩展到相邻的其他险情。
+const NO_PASSENGER = /(?:没有|未见|未发现|没发现|未有|不存在|排除|无|没)有?(?:任何|一[名个位])?(?:乘客|人员|住户|业主|居民|老人|小孩|孩子|人)被?$/
+const LIFT_NAME = /(?:另(?:外)?一?[部台个]?|第?[一二三四五六七八九十百零〇两\d]{1,5}(?:号|#|部|台)|[A-Za-z]号?|[东西南北左右](?:侧|边)?)(?:电梯|梯)|另(?:外)?一?[部台](?=卡|停|门|里|内|突然|有人)/g
+const STOPPED = /(?<!按钮|按键|指示灯)(?:卡住|卡在|不动|故障|打不开|停住|停在|停运|停了|停摆|突然停|不运行|坏了|没反应|无法启动)/g
+const OCCUPIED = /(?:里面|里边|梯里|梯内|轿厢内|轿厢里)(?:还)?有?(?:[一二三四五六七八九十两几\d]+[个位名]?)?(?:人|乘客|老人|小孩|孩子)|有(?:[一二三四五六七八九十两几\d]+[个位名]?)?(?:人|乘客)在(?:里面|电梯里|轿厢内)/g
+const CLEARED = /(?:没人|没有人|无人)(?:在内|在里面|了)?$|空梯|(?:^|有人|全部|均|都)已(?:经)?(?:脱困|救出|出来|离开)了?$|人都出来了/
+const RELEASE_CONFIRMED = /^(?:确认|目前)?(?:被困人员|乘客|人|大家)(?:均|全部|都)?已(?:经)?(?:全部|都|安全)?(?:脱困|出来|被救出|离开轿厢)了?$/
+
 const EMERGENCY_RULES = [
   Object.freeze({
     id: 'P-01',
@@ -135,18 +143,55 @@ function normalizeContext(input) {
   return input && typeof input === 'object' && !Array.isArray(input) ? input : {}
 }
 
-function isNegated(clause, start, end) {
+function isNegated(clause, start, end, key) {
   const before = clause.slice(Math.max(0, start - 12), start).replace(/\s+/g, '')
   const after = clause.slice(end, Math.min(clause.length, end + 8)).replace(/\s+/g, '')
-  return NEGATION_BEFORE.test(before) || NEGATION_AFTER.test(after)
+  return NEGATION_BEFORE.test(before) || NEGATION_AFTER.test(after) ||
+    (key === 'elevatorTrap' && NO_PASSENGER.test(before))
 }
 
-function scanText(text) {
-  const mentions = []
-  const hasLift = /电梯|轿厢/.test(text)
-  const clauses = text.split(CLAUSE_BOUNDARY).map(item => item.trim()).filter(Boolean)
+function hasAffirmed(clause, pattern) {
+  for (const match of clause.matchAll(pattern)) {
+    if (!isNegated(clause, match.index, match.index + match[0].length)) return true
+  }
+  return false
+}
 
-  for (const clause of clauses) {
+// 分句沿用最近的梯号。同一部梯可在后文再次出现，未指名的首段独立处理。
+export function liftReports(text) {
+  const groups = new Map()
+  let name = ''
+  let start = 0
+  function append(end) {
+    const part = text.slice(start, end)
+    groups.set(name, groups.has(name) ? groups.get(name) + '，' + part : part)
+    start = end
+  }
+  for (const match of text.matchAll(LIFT_NAME)) {
+    const before = text.slice(start, match.index)
+    const previousLift = name || /电梯|轿厢/.test(before)
+    if (!previousLift && !match[0].endsWith('梯')) continue
+    if (previousLift) {
+      // 楼栋前缀随新梯号移动，连写的上一梯人数则保留在原段。
+      const prefix = before.split(CLAUSE_BOUNDARY).at(-1)
+      const hasAddress = prefix.length < before.length && /(?:楼|栋|幢|座|单元|层)\s*$/.test(prefix)
+      append(hasAddress ? match.index - prefix.length : match.index)
+    }
+    name = match[0].endsWith('梯') ? match[0] : match[0] + '电梯'
+  }
+  if (text) append(text.length)
+  return groups
+}
+
+function scanReport(text, lift) {
+  const mentions = []
+  const hasLift = Boolean(lift) || /电梯|轿厢/.test(text)
+  const clauses = text.split(CLAUSE_BOUNDARY).map(item => item.trim()).filter(Boolean)
+  // 明确解困只结束本梯先前的险情。“一人已出来”不能代表全员脱困。
+  const released = hasLift ? clauses.findLastIndex(clause => RELEASE_CONFIRMED.test(clause)) : -1
+  let explicitTrap = false
+
+  for (const [index, clause] of clauses.entries()) {
     const clauseMentions = []
     for (const definition of SIGNAL_DEFINITIONS) {
       for (const match of clause.matchAll(definition.pattern)) {
@@ -158,13 +203,15 @@ function scanText(text) {
             /(?:手机|电池|充电宝|笔记本|遥控器|电动车)(?:快|已经|突然|也)?$/.test(before)) continue
         const start = match.index
         const end = start + match[0].length
+        const isTrap = definition.key === 'elevatorTrap'
+        if (isTrap && index > released) explicitTrap = true
         clauseMentions.push({
           key: definition.key,
           label: definition.label,
           text: match[0],
           start,
           end,
-          negated: isNegated(clause, start, end),
+          negated: (isTrap && index < released) || isNegated(clause, start, end, definition.key),
         })
       }
     }
@@ -183,13 +230,22 @@ function scanText(text) {
     }
   }
 
-  // “电梯突然停了，里面有两个人”需要同时满足停梯和有人两个条件。
-  if (hasLift && !mentions.some(item => item.key === 'elevatorTrap')) {
-    const stopped = /卡住|卡在|不动|故障|打不开|停住|停在|停运|停了|停摆|没反应|突然停|不运行|坏了|无法启动/
-    const occupied = /(?:里面|里边|电梯里|轿厢内|梯内|电梯内)(?:还)?有?(?:[一二三四五六七八九十两几\d]+[个位名]?)?(?:人|乘客|老人|小孩|孩子)|有人在里面|有人在电梯里/
-    const empty = /没人|没有人|无人|空梯|已(?:经)?(?:脱困|救出|出来|离开)|人都出来了/
-    if (stopped.test(text) && occupied.test(text)) {
-      mentions.push({ key: 'elevatorTrap', label: '电梯困人', text: '停梯且有人', negated: empty.test(text) })
+  // 仅在本梯没有明确困人结论时，才用同一部梯的停滞和载人信号推断。
+  if (hasLift && !explicitTrap) {
+    const active = clauses.slice(released + 1)
+    if (active.some(c => hasAffirmed(c, STOPPED)) && active.some(c => hasAffirmed(c, OCCUPIED))) {
+      mentions.push({ key: 'elevatorTrap', label: '电梯困人', text: '停梯且有人', negated: active.some(c => CLEARED.test(c)) })
+    }
+  }
+  return mentions
+}
+
+function scanText(text) {
+  const mentions = []
+  for (const [lift, report] of liftReports(text)) {
+    for (const item of scanReport(report, lift)) {
+      if (lift) item.lift = lift
+      mentions.push(item)
     }
   }
   return mentions
@@ -236,6 +292,7 @@ export function extractRiskSignals(input = {}) {
           text: item.text,
           negated: item.negated,
           source: item.source,
+          ...(item.lift && { lift: item.lift }),
         }),
       ),
     ),

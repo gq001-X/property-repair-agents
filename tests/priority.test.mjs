@@ -84,6 +84,64 @@ test('没有停电的完整报修接入调度器后保持普通', async () => {
   assert.equal(ticket.alerted, false)
 })
 
+test('否定的困梯描述保留为反证，按钮故障仍可受理', async () => {
+  const fault = '电梯里没有乘客被困，只是按钮坏了'
+  const result = assessPriority({ fault })
+  assert.equal(result.ruleId, 'P-NORMAL')
+  assert.deepEqual(result.negatedSignals, ['电梯困人'])
+  const ticket = await intake(fault, demo)
+  assert.equal(ticket.fields.fault, '电梯按钮故障')
+  assert.equal(ticket.fields.urgent, false)
+  assert.equal(ticket.log.some(entry => entry.result === '模拟值班提醒'), false)
+})
+
+test('混合报修保留两种证据，提醒和派工指向发生困人的电梯', async () => {
+  const fault = '一号电梯没人被困，二号电梯卡在五楼，里面有两个人'
+  const signals = extractRiskSignals({ fault })
+  assert.ok(signals.negated.some(item => item.key === 'elevatorTrap'))
+  assert.ok(signals.positive.some(item => item.key === 'elevatorTrap'))
+  assert.equal(assessPriority({ fault }).ruleId, 'P-01')
+  const ticket = await intake(fault, demo)
+  assert.equal(ticket.fields.fault, '电梯困人')
+  assert.equal(ticket.fields.location, '五楼二号电梯')
+  assert.equal(ticket.dispatch.trade, '电梯维保')
+  assert.equal(ticket.log.filter(entry => entry.result === '模拟值班提醒').length, 1)
+})
+
+test('停梯与有人需属于同一部电梯，标点和报修顺序不改变分级', () => {
+  for (const separator of ['，', '；', '。', '\n', '']) {
+    for (const [first, second, rule] of [
+      ['1号电梯无人被困', '2号电梯卡住了，里面有两个人', 'P-01'],
+      ['1号电梯卡住了', '2号电梯内有人', 'P-NORMAL'],
+    ]) {
+      for (const fault of [first + separator + second, second + separator + first]) {
+        assert.equal(assessPriority({ fault }).ruleId, rule, fault)
+      }
+    }
+  }
+})
+
+test('受理保留涉险梯号前的楼栋，不借用另一部梯的楼层和人数', async () => {
+  const ticket = await intake('一号电梯在三楼，里面有三人，4号楼2号梯卡在五楼，轿厢内还有两名乘客', demo)
+  assert.equal(ticket.fields.location, '4号楼五楼2号梯')
+  assert.equal(ticket.fields.impact, '两名乘客')
+  assert.equal(ticket.risk.level, '急修')
+  assert.equal(ticket.stage, '待确认派工')
+  const single = await intake('3号楼，2号电梯卡住，轿厢内有2人', demo)
+  assert.equal(single.fields.location, '3号楼2号电梯')
+  assert.equal(single.stage, '待确认派工')
+})
+
+test('解困说明只作用于本梯此前的险情，部分脱困或新险情仍提醒', () => {
+  for (const [fault, expected] of [
+    ['电梯里有人被困，但是人已经出来了', 'P-NORMAL'],
+    ['电梯里有两人被困，一人已经出来了', 'P-01'],
+    ['电梯突然停住，里面有两人，一人已经出来了', 'P-01'],
+    ['一号电梯有人被困，乘客已全部脱困，另一台卡在五楼，里面有两人', 'P-01'],
+    ['电梯里有人被困，乘客已经脱困，现在电梯又卡住了，里面有两个人', 'P-01'],
+  ]) assert.equal(assessPriority({ fault }).ruleId, expected, fault)
+})
+
 test('信息不足时暂列普通并标记人工复核', () => {
   const assessment = assessPriority({ fault: '', impact: '', urgent: false })
   assert.equal(assessment.level, '普通')
