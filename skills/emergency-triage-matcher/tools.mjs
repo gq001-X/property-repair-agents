@@ -4,6 +4,8 @@
  * 不访问真实人员、真实设备或外部服务，也不触发任何提醒、派工或通知。
  */
 
+import { groupReports } from './report-groups.mjs'
+
 const SIGNAL_DEFINITIONS = Object.freeze([
   Object.freeze({
     key: 'elevatorTrap',
@@ -42,13 +44,14 @@ const SIGNAL_DEFINITIONS = Object.freeze([
   }),
 ])
 
-const CLAUSE_BOUNDARY = /(?:[，,。.!！?？;；\n\r]+|但是|不过|而是|但|却|只是|结果|现在|同时)/
+const CLAUSE_BOUNDARY = /(?:[，,。.!！?？;；\n\r]+|但是|不过|而是|但|却|只是|结果|现在|同时|(?=外面|外边|门外|电梯外|轿厢外))/
 const NEGATION_BEFORE = /(?:没有|没发生|未见|未发现|未发生|不存在|并非|不是|已(?:经)?排除|不再|无|未|没)(?:发现|发生|出现|任何|人员|人|被|大面积|明显|持续|大量|电梯|轿厢|的)*$/
 const NEGATION_AFTER = /^(?:情况|险情|问题|现象)?(?:已|已经)?(?:排除|解除|确认无|不存在|没有发生|恢复供电|修好)/
 
 // 只在困人信号前识别被否定的乘客，避免把否定扩展到相邻的其他险情。
 const NO_PASSENGER = /(?:没有|未见|未发现|没发现|未有|不存在|排除|无|没)有?(?:任何|一[名个位])?(?:乘客|人员|住户|业主|居民|老人|小孩|孩子|人)被?$/
-const LIFT_NAME = /(?:另(?:外)?一?[部台个]?|第?[一二三四五六七八九十百零〇两\d]{1,5}(?:号|#|部|台)|[A-Za-z]号?|[东西南北左右](?:侧|边)?)(?:电梯|梯)|另(?:外)?一?[部台](?=卡|停|门|里|内|突然|有人)/g
+const OUTSIDE = /外面|外边|门外|梯外|轿厢外|(?:楼道里?|走廊上?)(?:也|现在|已经|还|暂时|并)?(?:没有人|没人|无人)/
+const HISTORY = /(?<!从|自)(?:昨天|昨日|之前|此前|上次|前天)(?!起|以来|一直|至今)/
 const STOPPED = /(?<!按钮|按键|指示灯)(?:卡住|卡在|不动|故障|打不开|停住|停在|停运|停了|停摆|突然停|不运行|坏了|没反应|无法启动)/g
 const OCCUPIED = /(?:里面|里边|梯里|梯内|轿厢内|轿厢里)(?:还)?有?(?:[一二三四五六七八九十两几\d]+[个位名]?)?(?:人|乘客|老人|小孩|孩子)|有(?:[一二三四五六七八九十两几\d]+[个位名]?)?(?:人|乘客)在(?:里面|电梯里|轿厢内)/g
 const CLEARED = /(?:没人|没有人|无人)(?:在内|在里面|了)?$|空梯|(?:^|有人|全部|均|都)已(?:经)?(?:脱困|救出|出来|离开)了?$|人都出来了/
@@ -157,30 +160,9 @@ function hasAffirmed(clause, pattern) {
   return false
 }
 
-// 分句沿用最近的梯号。同一部梯可在后文再次出现，未指名的首段独立处理。
-export function liftReports(text) {
-  const groups = new Map()
-  let name = ''
-  let start = 0
-  function append(end) {
-    const part = text.slice(start, end)
-    groups.set(name, groups.has(name) ? groups.get(name) + '，' + part : part)
-    start = end
-  }
-  for (const match of text.matchAll(LIFT_NAME)) {
-    const before = text.slice(start, match.index)
-    const previousLift = name || /电梯|轿厢/.test(before)
-    if (!previousLift && !match[0].endsWith('梯')) continue
-    if (previousLift) {
-      // 楼栋前缀随新梯号移动，连写的上一梯人数则保留在原段。
-      const prefix = before.split(CLAUSE_BOUNDARY).at(-1)
-      const hasAddress = prefix.length < before.length && /(?:楼|栋|幢|座|单元|层)\s*$/.test(prefix)
-      append(hasAddress ? match.index - prefix.length : match.index)
-    }
-    name = match[0].endsWith('梯') ? match[0] : match[0] + '电梯'
-  }
-  if (text) append(text.length)
-  return groups
+function isPersonTrap(before, phrase) {
+  if (/被困|困人|困住|出不来|困在|出不去|无法出来|无法出去|没法出来|没法出去/.test(phrase)) return true
+  return /(?:人|住户|孩子|乘客|我)$/.test(before) && /被锁|被关/.test(phrase)
 }
 
 function scanReport(text, lift) {
@@ -189,6 +171,7 @@ function scanReport(text, lift) {
   const clauses = text.split(CLAUSE_BOUNDARY).map(item => item.trim()).filter(Boolean)
   // 明确解困只结束本梯先前的险情。“一人已出来”不能代表全员脱困。
   const released = hasLift ? clauses.findLastIndex(clause => RELEASE_CONFIRMED.test(clause)) : -1
+  const cabin = hasLift ? clauses.slice(released + 1).filter(c => !OUTSIDE.test(c) && !HISTORY.test(c)) : []
   let explicitTrap = false
 
   for (const [index, clause] of clauses.entries()) {
@@ -196,22 +179,26 @@ function scanReport(text, lift) {
     for (const definition of SIGNAL_DEFINITIONS) {
       for (const match of clause.matchAll(definition.pattern)) {
         // 电梯和被困描述可能分属两句，不能把普通的门锁故障判成困梯。
-        if (definition.key === 'elevatorTrap' && !hasLift &&
-            !/被困|困人|困住|出不来/.test(match[0])) continue
         const before = clause.slice(0, match.index)
+        if (definition.key === 'elevatorTrap' && !hasLift && !isPersonTrap(before, match[0])) continue
         if (definition.key === 'outage' &&
             /(?:手机|电池|充电宝|笔记本|遥控器|电动车)(?:快|已经|突然|也)?$/.test(before)) continue
         const start = match.index
         const end = start + match[0].length
         const isTrap = definition.key === 'elevatorTrap'
-        if (isTrap && index > released) explicitTrap = true
+        const negated = (isTrap && index < released) || isNegated(clause, start, end, definition.key)
+        // “外面没人被困”和过去的否定只说明对应范围，不否定当前轿厢载人。
+        if (isTrap && index > released && !(negated && (OUTSIDE.test(clause) || HISTORY.test(clause)))) {
+          explicitTrap = true
+        }
+        const otherTrap = isTrap && !hasLift
         clauseMentions.push({
-          key: definition.key,
-          label: definition.label,
+          key: otherTrap ? 'personTrap' : definition.key,
+          label: otherTrap ? '人员被困' : definition.label,
           text: match[0],
           start,
           end,
-          negated: (isTrap && index < released) || isNegated(clause, start, end, definition.key),
+          negated,
         })
       }
     }
@@ -231,24 +218,24 @@ function scanReport(text, lift) {
   }
 
   // 仅在本梯没有明确困人结论时，才用同一部梯的停滞和载人信号推断。
-  if (hasLift && !explicitTrap) {
-    const active = clauses.slice(released + 1)
-    if (active.some(c => hasAffirmed(c, STOPPED)) && active.some(c => hasAffirmed(c, OCCUPIED))) {
-      mentions.push({ key: 'elevatorTrap', label: '电梯困人', text: '停梯且有人', negated: active.some(c => CLEARED.test(c)) })
-    }
+  if (!explicitTrap && cabin.some(c => hasAffirmed(c, STOPPED)) && cabin.some(c => hasAffirmed(c, OCCUPIED))) {
+    const empty = cabin.some(c => CLEARED.test(c))
+    mentions.push({ key: 'elevatorTrap', label: '电梯困人', text: '停梯且有人', negated: empty })
   }
-  return mentions
+  return { mentions, cabin: cabin.join('，') }
+}
+
+// 受理和独立分级共用同一份分组逻辑。原分句只用于本次提取。
+export function analyzeReports(text) {
+  return groupReports(text).map(({ site, lift, parts }) => {
+    const description = parts.join('，')
+    return { site, lift, description, ...scanReport(description, lift) }
+  })
 }
 
 function scanText(text) {
-  const mentions = []
-  for (const [lift, report] of liftReports(text)) {
-    for (const item of scanReport(report, lift)) {
-      if (lift) item.lift = lift
-      mentions.push(item)
-    }
-  }
-  return mentions
+  return analyzeReports(text).flatMap(({ lift, mentions }) =>
+    mentions.map(item => lift ? { ...item, lift } : item))
 }
 
 function freezeSignalList(signals) {

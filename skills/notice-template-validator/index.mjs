@@ -37,25 +37,34 @@ export function detectPrivacyLeakage(draft) {
   return leaks
 }
 
-/** 未经确认的到场时间：管家未确认派工前，草稿不得承诺具体时间。 */
+// 逐句核对，避免上一句结尾的“承诺”与下一句开头的“维修”被拼成承诺。
+function noticeClauses(draft) {
+  return draft.normalize('NFKC').replace(/\s+/g, '').split(/[。！？!?；;]+/)
+}
+
+const visitTime = /今天|明天|后天|上午|下午|中午|晚上|今晚|小时|分钟|马上|立即|[0-2]?\d:[0-5]\d|[零一二三四五六七八九十两\d]+(?:点|时)(?!间)/
+const visitAction = /上门|到场|到达|抵达|赶到|前往|登门|就到|来修|到您家|(?:\d{2}|点半?|小时|分钟|上午|下午)(?:左右|前|后|内)?到|师傅.{0,10}(?<!收|接|看)到/
+
+/** 具体到场承诺需拦截，已登记、已收到等事实时间可以保留。 */
 export function detectUnconfirmedVisitTime(draft) {
   if (typeof draft !== 'string') return []
-  const issues = []
-  if (/今天|明天|后天|上午|下午|晚上|小时|分钟|马上|立即上门/.test(draft))
-    issues.push('草稿含未经管家确认的具体到场时间表述')
-  return issues
+  const promised = noticeClauses(draft).some(part => visitTime.test(part) && visitAction.test(part))
+  return promised ? ['草稿含未经管家确认的具体到场时间表述'] : []
 }
+
+const promise = /(?:一定|保证|承诺|必然|免费).{0,8}(?:赔偿|赔付|补偿|维修)|(?:赔偿|赔付|补偿).{0,4}由(?:我们|物业)(?:承担|负责)|由(?:我们|物业).{0,10}(?:赔偿|赔付|补偿)/
+const compensation = /全额赔|直接赔|(?:我们|物业|同意|将会|将|会|可以|愿意)(?:为您|给您)?(?:赔偿|赔付|补偿)|(?:赔偿|赔付|补偿|收费|支付|收取).{0,8}(?:元|块)/
+const feeDecision = /免单|无需付费|免费修|不收费|免收.{0,6}费|(?:维修费|上门费|材料费|费用|收费).{0,12}(?:承担|负责|支付|[零一二三四五六七八九十百千万两\d]+元|[¥￥]\d)/
+const payer = /(?:住户|您|业主)(?:自行|必须|需要|应当|应|须|需)?(?:付费|承担费用|支付|自费)|(?:物业|我们)(?:将会?|会)?(?:承担|支付|负责).{0,6}(?:维修费|上门费|材料费|费用|赔偿|损失)/
 
 /** 赔偿承诺：草稿不得出现未经管家审核的赔偿承诺。 */
 export function detectCompensationPromise(draft) {
   if (typeof draft !== 'string') return []
-  const issues = []
-  const normalized = draft.normalize('NFKC').replace(/\s+/g, '')
-  if (/(一定|保证|承诺|必然|免费).{0,8}(赔偿|赔付|补偿|维修)|(赔偿|赔付|补偿).{0,4}(由我们|由物业)(承担|负责)|(由我们|由物业).{0,10}(赔偿|赔付|补偿)/.test(normalized))
-    issues.push('草稿含未经审核的赔偿承诺')
-  else if (/全额赔|免单|无需付费|免费修|直接赔|(?:我们|物业|同意|将会|将|可以|愿意)(?:为您|给您)?(?:赔偿|赔付|补偿)|(?:赔偿|赔付|收费|支付|收取).{0,8}(?:元|块)|(?:住户|您|业主)(?:自行|必须|需要|应当|应|须|需)?(?:付费|承担费用|支付|自费)/.test(normalized))
-    issues.push('请删除费用决定或赔偿承诺，交管家复核')
-  return issues
+  for (const part of noticeClauses(draft)) {
+    if (promise.test(part)) return ['草稿含未经审核的赔偿承诺']
+    if (compensation.test(part) || feeDecision.test(part) || payer.test(part)) return ['请删除费用决定或赔偿承诺，交管家复核']
+  }
+  return []
 }
 
 /** 汇总校验：返回问题清单。 */

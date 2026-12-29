@@ -1,4 +1,4 @@
-import { extract } from './skills/repair-intake/index.mjs'
+import { extract, supplementFields } from './skills/repair-intake/index.mjs'
 import {
   findDraftIssues, MANAGER_REVIEW_SUFFIX, NOTICE_TEMPLATE_VERSION,
 } from './skills/notice-template-validator/index.mjs'
@@ -139,15 +139,26 @@ export function auditReport(ticket) {
   }
 }
 
+export function describeTrappedLifts(fields) {
+  return fields.trappedLifts.map(({ location, impact }) => location + '（' + impact + '）').join('、')
+}
+
+export function intakeAlert(fields) {
+  return fields.trappedLifts ? '多部电梯困人，请立即逐梯核实。' + describeTrappedLifts(fields) :
+    '受理时发现险情，请立即核实'
+}
+
 // 仅在审计记录保留业务字段组成的摘要，不保存包含联系方式的原始报修文本。
 function summarize(fields) {
   return [
-    fields.location || '位置待补充', fields.fault || '现象待补充',
-    fields.impact || '范围待补充', fields.money && '涉及费用或赔偿',
+    fields.trappedLifts ? describeTrappedLifts(fields) : fields.location || '位置待补充',
+    fields.fault || '现象待补充', !fields.trappedLifts && (fields.impact || '范围待补充'),
+    fields.money && '涉及费用或赔偿',
   ].filter(Boolean).join('，')
 }
 
 function routeReason(ticket) {
+  if (ticket.fields.trappedLifts) return '多部电梯困人，请管家逐梯核实位置和人数，分别派工。'
   if (ticket.fields.questions.length) return '信息缺失，先追问再派工'
   if (!ticket.owner || !ticket.risk) return '研判异常，请管家核实'
   if (ticket.owner.scope === '待核实') return '责任不清，需现场确认'
@@ -168,7 +179,7 @@ async function processTicket(ticket, agents, onAlert) {
     })
     onAlert(reason)
   }
-  if (fields.urgent) alertDuty('受理时发现险情，请立即核实')
+  if (fields.urgent) alertDuty(intakeAlert(fields))
   const [owner, risk] = await Promise.all([
     invoke(ticket, agents, 'ownership', fields),
     invoke(ticket, agents, 'priority', fields).then(result => {
@@ -180,7 +191,7 @@ async function processTicket(ticket, agents, onAlert) {
   ticket.risk = risk
   if (fields.questions.length) {
     ticket.stage = '待补充'
-  } else if (!owner || !risk || owner.scope === '待核实') {
+  } else if (fields.trappedLifts || !owner || !risk || owner.scope === '待核实') {
     ticket.stage = '待人工核实'
   } else {
     const input = { fault: fields.fault, scope: owner.scope, level: risk.level }
@@ -207,9 +218,7 @@ export async function supplement(ticket, detail, agents, onAlert = () => {}) {
   if (typeof detail !== 'string' || !detail.trim() || detail.length > 600) {
     throw Error('请填写 1 至 600 字的补充信息')
   }
-  const original = ticket.fields
-  const fields = extract([original.location, original.fault, original.impact, detail].join('，'))
-  fields.money = original.money || fields.money
+  const fields = supplementFields(ticket.fields, detail)
   return processTicket({ ...ticket, fields, log: [...ticket.log] }, agents, onAlert)
 }
 

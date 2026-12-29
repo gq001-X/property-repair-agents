@@ -1,4 +1,4 @@
-import { intake, advance, supplement, auditReport, reviewDraft } from './core.mjs'
+import { intake, advance, supplement, auditReport, reviewDraft, describeTrappedLifts, intakeAlert } from './core.mjs'
 import { demo } from './demo.mjs'
 import { inspectDispatch } from './agents/dispatch.mjs'
 
@@ -30,7 +30,7 @@ for (const sample of samples) {
   })
 }
 
-function onAlert(reason) {
+function showAlert(reason) {
   el('alert').textContent = '已提醒模拟值班端 · ' + reason
 }
 
@@ -41,11 +41,12 @@ async function run(operation) {
   el('error').textContent = ''
   try {
     const previousId = ticket?.id
+    const previouslyAlerted = ticket?.alerted
     await operation()
     render()
     if (matchMedia('(max-width: 850px)').matches) {
       const target = ticket.stage === '待补充' ? 'supplement' : 'result'
-      const firstAlert = ticket.alerted && ticket.id !== previousId
+      const firstAlert = ticket.alerted && (ticket.id !== previousId || !previouslyAlerted)
       el(firstAlert ? 'alert' : target).scrollIntoView({ block: 'start' })
     }
   } catch (error) {
@@ -58,7 +59,7 @@ async function run(operation) {
 el('form').onsubmit = event => {
   event.preventDefault()
   run(async () => {
-    ticket = await intake(el('desc').value, demo, onAlert)
+    ticket = await intake(el('desc').value, demo, showAlert)
     el('detail').value = ''
     el('trace').open = false
   })
@@ -67,7 +68,10 @@ el('form').onsubmit = event => {
 el('supplement').onsubmit = event => {
   event.preventDefault()
   run(async () => {
-    ticket = await supplement(ticket, el('detail').value, demo, onAlert)
+    const alreadyAlerted = ticket.alerted
+    ticket = await supplement(ticket, el('detail').value, demo, showAlert)
+    // 当补录揭示另一处险情时，更新页面的逐梯明细，原单仍只记录一次值班提醒。
+    if (alreadyAlerted && ticket.fields.trappedLifts) showAlert(intakeAlert(ticket.fields))
     el('detail').value = ''
   })
 }
@@ -161,8 +165,9 @@ function render() {
   const fields = ticket.fields
   el('stage').textContent = ticket.stage
   el('id').textContent = '工单 ' + ticket.id
-  el('facts').textContent = '位置：' + (fields.location || '待补充') +
-    '　现象：' + (fields.fault || '待补充') + '　影响：' + (fields.impact || '待补充')
+  el('facts').textContent = fields.trappedLifts ? '电梯困人　' + describeTrappedLifts(fields) :
+    '位置：' + (fields.location || '待补充') + '　现象：' + (fields.fault || '待补充') +
+    '　影响：' + (fields.impact || '待补充')
   el('supplement').hidden = ticket.stage !== '待补充'
   el('question').textContent = fields.questions.join(' ')
   if (!ticket.alerted) el('alert').textContent = ''

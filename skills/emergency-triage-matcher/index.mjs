@@ -117,13 +117,13 @@ export function assessPriority(input = {}) {
     })
   }
 
-  if (signals.urgentFlag) {
+  if (signals.urgentFlag || hasSignal(signals, 'personTrap')) {
     const conflictingUrgent =
       signals.positive.length === 0 && signals.negated.length > 0
     return buildAssessment({
       ruleId: 'P-U-01',
       matchedRuleIds: ['P-U-01'],
-      evidenceLabels: ['urgent=true 风险标记'],
+      evidenceLabels: hasSignal(signals, 'personTrap') ? ['人员被困，需核实设施'] : ['urgent=true 风险标记'],
       signals,
       conflictingUrgent,
     })

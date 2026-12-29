@@ -1,16 +1,21 @@
-import { extractRiskSignals, liftReports } from '../emergency-triage-matcher/tools.mjs'
+import { analyzeReports } from '../emergency-triage-matcher/tools.mjs'
 
-const building = /(?:[一二三四五六七八九十百零〇两\dA-Za-z]+(?:号楼|栋|幢|座|单元|楼|层|号梯|室))+/g
+const localAddress = /[一二三四五六七八九十百零〇两\dA-Za-z]+(?:楼|层|室)/g
 const area = /走廊|大厅|楼道|楼梯|厨房|卫生间|洗手间|阳台|客厅|卧室|地下室|电梯|轿厢|管井|配电间|车库|园区|外墙|家里|家中|户内|室内|单元门|屋面/
 const fitting = /(?:公共|共用|户内|自用)?(?:水龙头|洗手盆|马桶|淋浴|热水器|给水立管|排水立管|雨水管|污水主管|管道|管线|立管|主管|水表|表前|表后|管井)/
 const ordinary = /跳闸|灯(?:泡|具|光)?(?:突然|一直|都|全都)?(?:坏|不亮|不工作|不通电|灭了|闪烁)|堵塞|门锁损坏|门锁坏了|门禁故障|门打不开|电梯故障|电梯卡住|电梯停运/
 const householdCount = /(?:[一二三四五六七八九十百两]+|\d+)\s*(?:个?户|[个名位]?(?:人|乘客|住户))/
+const passengerCount = /(?:[一二三四五六七八九十百两多]+|\d+)\s*[个名位]?(?:人|乘客|住户|小孩|孩子|老人)/
 const cost = /费用|收费|赔偿|赔付|补偿|付费|赔钱|多少钱|承担费用|谁出钱|免费|报销|买单|支付|索赔|自费/
 
-function locationOf(text, lift) {
+function locationOf(text, lift, site) {
   const addressText = lift ? text.replaceAll(lift, '，') : text
-  const address = [...new Set(addressText.match(building))].join('').slice(0, 60)
-  return address + (lift || text.match(area)?.[0] || '')
+  const suffix = [...new Set(addressText.match(localAddress))].join('')
+  const place = text.match(area)?.[0] || ''
+  // 分句或同楼多梯可共用楼栋、单元。补录的楼号也可能出现在故障之后。
+  const prefix = (site + suffix).slice(0, 60)
+  if (lift) return prefix + (!prefix && !/电梯|轿厢/.test(place) ? place : '') + lift
+  return prefix + place
 }
 
 function impactOf(text, wide) {
@@ -19,9 +24,12 @@ function impactOf(text, wide) {
 }
 
 // 下游只收到标准故障词。先扫描完整描述，避免第一处普通故障掩盖后文的险情。
-function mainFault(text, signals, impact, lift) {
+function mainFault(text, signals, impact) {
   const has = key => signals.has(key)
-  if (has('elevatorTrap')) return (lift || /电梯|轿厢/.test(text)) ? '电梯困人' : '有人被困'
+  if (has('elevatorTrap')) return '电梯困人'
+  if (has('personTrap')) {
+    return /门锁|门(?:坏|打不开|损坏|卡住|反锁)/.test(text) ? '门锁故障，有人被困' : '有人被困'
+  }
   if (has('gasLeak')) return '燃气泄漏'
   if (has('smokeOrFire')) return '冒烟'
   if (has('leakage') || has('persistentLeak')) {
@@ -39,29 +47,61 @@ function mainFault(text, signals, impact, lift) {
   return text.match(ordinary)?.[0] || ''
 }
 
-export function extract(text) {
-  if (typeof text !== 'string' || !text.trim() || text.length > 800) {
-    throw Error('请填写 1 至 800 字的报修描述')
-  }
-  const clean = text.normalize('NFKC').trim()
+// 仅在待补充期间保留分句上下文。工单字段、委托和 JSON 日志中不写入报修原文。
+const pendingDescriptions = new WeakMap()
+
+function cleanText(text) {
+  return text.normalize('NFKC').trim()
     .replace(/[\w.+-]+@[\w.-]+|1[3-9](?:[ -]?\d){9}|\d{7,}/g, '[已隐藏]')
-  const risk = extractRiskSignals({ fault: clean })
-  const signals = new Set(risk.positive.map(item => item.key))
-  const trap = risk.mentions.find(item => item.key === 'elevatorTrap' && !item.negated)
-  const lift = trap?.lift
-  // 只取涉险电梯的人数和楼层，避免把其他电梯的位置拼入工单。
-  const description = trap ? liftReports(risk.fault).get(lift || '') : clean
-  const wide = risk.mentions.find(item => item.key === 'wideImpact' && !item.negated && (!trap || item.lift === lift))
-  const impact = impactOf(description, wide?.text)
-  const fault = mainFault(clean, signals, impact, lift)
-  const location = locationOf(description, lift)
+}
+
+function reportFields({ description, site = '', lift, mentions, cabin }) {
+  const positive = mentions.filter(item => !item.negated)
+  const signals = new Set(positive.map(item => item.key))
+  const wide = positive.find(item => item.key === 'wideImpact')
+  const impact = signals.has('elevatorTrap') ? cabin.match(passengerCount)?.[0] || '' : impactOf(description, wide?.text)
+  const fault = mainFault(description, signals, impact)
+  const location = locationOf(description, lift, site)
+  const urgent = positive.some(item => item.key !== 'wideImpact')
+  return { location, fault, impact, urgent, lift, signals }
+}
+
+function analyze(clean) {
+  const reports = analyzeReports(clean).map(reportFields)
+  const priority = ['elevatorTrap', 'personTrap', 'gasLeak', 'smokeOrFire', 'persistentLeak', 'outage', 'leakage']
+  const primary = priority.map(key => reports.find(r => r.signals.has(key))).find(Boolean) ||
+    reports.find(r => r.fault) || reports[0] || reportFields({ description: '', mentions: [] })
+  const { location, fault, impact, urgent, lift } = primary
+  const trappedLifts = reports.filter(r => r.signals.has('elevatorTrap'))
+    .map(r => ({ location: r.location, impact: r.impact || '人数待核实' }))
   const questions = []
+  const fields = { location, fault, impact, questions, urgent, money: cost.test(clean) }
+  if (trappedLifts.length > 1) {
+    fields.trappedLifts = trappedLifts
+    fields.location = trappedLifts.map(r => r.location).join('、')
+    fields.impact = trappedLifts.map(r => r.impact).join('、')
+    return fields
+  }
   if (!location) questions.push('故障在哪栋楼、哪一层或哪个区域？')
   if (fault === '电梯困人' && (/^(电梯|轿厢)$/.test(location) || location === lift)) {
     questions.push('被困电梯在哪栋楼、哪个单元？如知道电梯编号或所在楼层，请一并提供。')
   }
   if (!fault) questions.push('具体发生了什么故障？')
-  if (!impact) questions.push('影响一户、多户还是公共区域？')
-  const urgent = risk.positive.some(item => item.key !== 'wideImpact')
-  return { location, fault, impact, questions, urgent, money: cost.test(clean) }
+  if (!impact) questions.push(fault === '电梯困人' ? '轿厢内有多少人被困？' : '影响一户、多户还是公共区域？')
+  if (questions.length) pendingDescriptions.set(fields, clean)
+  return fields
+}
+
+export function extract(text) {
+  if (typeof text !== 'string' || !text.trim() || text.length > 800) {
+    throw Error('请填写 1 至 800 字的报修描述')
+  }
+  return analyze(cleanText(text))
+}
+
+export function supplementFields(previous, detail) {
+  const prior = pendingDescriptions.get(previous) ?? [previous.location, previous.fault, previous.impact].join('，')
+  const fields = analyze(prior + '，' + cleanText(detail))
+  fields.money ||= previous.money
+  return fields
 }

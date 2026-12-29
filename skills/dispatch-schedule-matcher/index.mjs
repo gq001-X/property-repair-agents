@@ -14,6 +14,7 @@ export const TRADE_SKILLS = Object.freeze([
   Object.freeze({
     trade: '电梯维保',
     duty: '电梯困人、轿厢与层门故障',
+    equipment: /电梯|轿厢|层门|[一二三四五六七八九十\dA-Za-z]号?梯/,
     patterns: Object.freeze([/电梯|轿厢|层门|困人|被困|困住|出不来/]),
   }),
   Object.freeze({
@@ -93,6 +94,7 @@ export function matchTrades(fault) {
 
   const matches = []
   TRADE_SKILLS.forEach((spec, index) => {
+    if (spec.equipment && !spec.equipment.test(text)) return
     const hits = []
     for (const pattern of spec.patterns) {
       const found = text.match(new RegExp(pattern.source, 'g'))

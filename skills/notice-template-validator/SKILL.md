@@ -36,8 +36,8 @@ description: 按工单阶段生成住户通知草稿，检查隐私泄露、未�
 ## 校验规则（可独立调用）
 
 - `detectPrivacyLeakage(draft)`：草稿不得出现手机号等住户隐私
-- `detectUnconfirmedVisitTime(draft)`：管家确认派工前不得承诺具体到场时间
-- `detectCompensationPromise(draft)`：不得出现未经审核的赔偿承诺
+- `detectUnconfirmedVisitTime(draft)` 逐句检查具体时间与上门、到场等动作的组合，允许保留登记时间
+- `detectCompensationPromise(draft)` 检查赔偿承诺、费用承担方、收费金额和免单等决定
 - `findDraftIssues(draft)`：汇总以上问题
 
 检出问题时草稿会被标注"【待修改，请管家复核】"。`money` 为 true 时草稿追加管家复核提示。
