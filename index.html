@@ -3,60 +3,110 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>物业维修与住户服务</title>
+  <meta name="theme-color" content="#103b41">
+  <title>物业维修与住户服务 · 工单工作台</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <main>
-    <header>
-      <h1>物业维修与住户服务</h1>
-      <a href="https://github.com/gq001-X/property-repair-agents/blob/main/doc/验收清单.md">查看验收清单</a>
-    </header>
-    <p class="intro">课堂演示，请使用虚构信息。派工、提醒和审核仅在本页生效，刷新前可导出工单记录。</p>
-    <div class="workspace">
-      <aside>
+  <header>
+    <div class="wrap bar">
+      <div class="brand">
+        <svg viewBox="0 0 40 40" width="40" height="40" fill="none" aria-hidden="true">
+          <rect width="40" height="40" rx="12" fill="#8cf0c5"/>
+          <path d="M10 29V14l13-4v19M23 16l7 2v11M15 17h3m-3 5h3m-3 5h3" stroke="#103b41" stroke-width="2.4" stroke-linejoin="round"/>
+        </svg>
+        <h1>物业维修与住户服务</h1>
+      </div>
+      <nav><span class="tag">CASE 12 · 课堂演示</span>
+        <a href="https://github.com/gq001-X/property-repair-agents/blob/main/doc/验收清单.md" target="_blank" rel="noopener">验收清单 ↗</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap workspace">
+    <div class="line intro">
+      <h2>工单工作台</h2>
+      <p id="storage" role="status">仅用虚构信息。记录保存在本机浏览器，提醒、派工与审核均为模拟。</p>
+    </div>
+    <section class="stats" aria-label="按原始报修统计，拆出的子单不重复计数">
+      <div><span class="icon" data-icon="inbox"></span><span>累计报修</span><strong id="total">0</strong></div>
+      <div><span class="icon" data-icon="clock"></span><span>处理中</span><strong id="active">0</strong></div>
+      <div><span class="icon" data-icon="alert"></span><span>急修中</span><strong id="urgent">0</strong></div>
+      <div><span class="icon" data-icon="check"></span><span>已结单</span><strong id="closed">0</strong></div>
+    </section>
+    <div class="layout">
+      <section class="panel compose">
         <form id="form">
-          <label for="desc">住户报修</label>
+          <h3><label for="desc">住户报修</label></h3>
           <textarea id="desc" rows="3" maxlength="800" placeholder="请说明故障位置、现象和影响范围" required>三楼走廊灯坏了</textarea>
           <button class="primary" type="submit">受理报修</button>
         </form>
-        <div id="alert" role="alert"></div>
-        <form id="supplement" hidden>
-          <label for="detail">补充原工单信息</label>
-          <p id="question"></p>
-          <textarea id="detail" rows="2" maxlength="600" placeholder="填写缺失信息" required></textarea>
-          <button class="primary" type="submit">补充并重新研判</button>
-        </form>
         <p id="error" role="alert"></p>
-        <p id="tip">选择示例填入报修描述</p>
+        <div class="line example"><h4>填入示例</h4><button type="button" class="link" id="more" aria-expanded="false" aria-controls="samples">全部示例</button></div>
         <div id="samples"></div>
-      </aside>
-      <section id="result" hidden>
-        <div class="line">
-          <h2 id="stage" aria-live="polite"></h2>
-          <button id="download" type="button">导出工单记录</button>
-        </div>
-        <small id="id"></small>
-        <p id="facts"></p>
-        <div id="decision"></div>
-        <p id="reason"></p>
-        <div id="actions"></div>
-        <section class="review">
-          <div class="line"><h3>住户告知草稿</h3><span id="version"></span></div>
-          <p id="draft"></p>
-          <div id="reviewActions"></div>
-          <form id="edit" hidden>
-            <label for="revision">修改后需重新审核</label>
-            <textarea id="revision" rows="4" maxlength="500" required></textarea>
-            <button type="submit" class="primary">保存修改</button>
-            <button type="button" id="cancel">取消</button>
-          </form>
-          <p id="reviewMessage" role="status"></p>
+      </section>
+      <div class="work">
+        <section class="panel flow" id="flow">
+          <div class="line"><h3>六个 Agent 协作流程</h3><small id="flowHint">责任与急修并行研判</small></div>
+          <div id="steps" aria-label="选择节点查看实际执行记录"></div>
+          <div id="evidence" hidden><h4 id="agentTitle"></h4><ol id="events"></ol></div>
         </section>
-        <details id="trace">
-          <summary>查看执行记录</summary>
-          <ol id="logs"></ol>
-        </details>
+        <section id="welcome" class="panel">
+          <div class="line"><h3>现场演示</h3><small>选择场景，直接创建模拟工单</small></div>
+          <div id="scenarios"></div>
+        </section>
+        <section id="result" class="panel" hidden>
+          <div class="line">
+            <h3 id="stage" aria-live="polite"></h3>
+            <button id="download" type="button">导出工单记录</button>
+          </div>
+          <small id="id"></small>
+          <div id="alert" role="alert"></div>
+          <p id="facts"></p>
+          <div id="decision"></div>
+          <p id="reason"></p>
+          <form id="supplement" hidden>
+            <label for="detail">补充原工单信息</label>
+            <p id="question"></p>
+            <textarea id="detail" rows="2" maxlength="600" placeholder="填写缺失信息" required></textarea>
+            <button class="primary" type="submit">补充并重新研判</button>
+          </form>
+          <form id="manual" hidden>
+            <h4 id="manualTitle"></h4>
+            <div id="checks"></div>
+            <button class="primary" id="resolve" type="submit"></button>
+          </form>
+          <div id="links"></div>
+          <div id="actions"></div>
+          <section class="review">
+            <div class="line"><h4>住户告知草稿</h4><span id="version"></span></div>
+            <p id="draft"></p>
+            <div id="reviewActions"></div>
+            <form id="edit" hidden>
+              <label for="revision">修改后需重新审核</label>
+              <textarea id="revision" rows="4" maxlength="500" required></textarea>
+              <button type="submit" class="primary">保存修改</button>
+              <button type="button" id="cancel">取消</button>
+            </form>
+            <p id="reviewMessage" role="status"></p>
+          </section>
+          <details id="trace">
+            <summary>查看执行记录</summary>
+            <ol id="logs"></ol>
+          </details>
+        </section>
+      </div>
+      <section class="panel history">
+        <div class="line"><h3>历史工单</h3><button id="clear" class="link" type="button">清空本机记录</button></div>
+        <div class="filters">
+          <input id="search" type="search" aria-label="查找工单" placeholder="位置、故障或编号">
+          <select id="filter" aria-label="工单筛选">
+            <option>全部</option><option>处理中</option><option>急修中</option><option>待补充</option>
+            <option>待人工核实</option><option>分单处理中</option><option>待确认派工</option>
+            <option>已派工</option><option>待确认返修</option><option>待确认结单</option><option>已结单</option>
+          </select>
+        </div>
+        <div id="history"></div>
+        <small>上方统计按原单计算。此处可单独查看子单。</small>
       </section>
     </div>
   </main>

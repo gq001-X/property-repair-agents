@@ -6,7 +6,8 @@ const LIFT_NAME = /(?:另(?:外)?一?[部台个]?|第?[一二三四五六七八�
 const NAMED_LIFT = new RegExp('(?:' + BLOCK.source + ')?(?:' + UNIT.source + ')?(' + LIFT_NAME.source + ')', 'g')
 const LIFT = /电梯|轿厢/
 const OTHER_PLACE = /走廊|楼道|大厅|厨房|卧室|卫生间|洗手间|客厅|阳台|户内|家里|车库|配电间|单元门/
-const FAULT = /灯.*(?:坏|闪|不亮)|门锁|门坏|打不开|故障|堵塞|漏水|滴水|渗水|停电|断电|着火|起火|冒烟|燃气|煤气|被困|出不来/
+const OTHER_RISK = /漏水|滴水|渗水|漏个不停|滴个不停|往外漏|水管爆裂|爆管|停电|断电|着火|起火|冒烟|燃气|煤气/
+const FAULT = /灯.*(?:坏|闪|不亮)|门锁|门坏|打不开|故障|堵塞|被困|出不来/
 // 连写的两处故障在新地址处断开，保留“电梯卡在五楼”一类描述中的楼层。
 const NEW_ADDRESS = new RegExp('(?<=坏了?|不亮|故障|漏水|停电|断电|被困|正常)(?=' +
   [BLOCK, UNIT, FLOOR].map(pattern => pattern.source).join('|') + ')', 'g')
@@ -47,6 +48,8 @@ export function groupReports(text) {
     const site = block + unit
     const generic = part.match(LIFT)?.[0]
     const label = name && (name.endsWith('梯') ? name : current?.lift && name + '电梯')
+    // 后续的非电梯险情另起一组，沿用楼栋，不能沿用轿厢人数。
+    if (current?.lift && !generic && !label && OTHER_RISK.test(part)) current = undefined
     // “电梯卡住，3号楼，轿厢里有人”是在补地址。已知地址改成另一栋时要切断上下文。
     if (current && current.site !== site && (!label || label === current.lift)) {
       if (site.startsWith(current.site) && (!generic || current.lift)) {
@@ -76,7 +79,7 @@ export function groupReports(text) {
       }
     } else {
       const place = part.match(OTHER_PLACE)?.[0]
-      if (!current || (place && place !== current.place && FAULT.test(part))) {
+      if (!current || (place && place !== current.place && (FAULT.test(part) || OTHER_RISK.test(part)))) {
         current = { site, place, parts: [] }
         groups.push(current)
       }

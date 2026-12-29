@@ -1,4 +1,5 @@
 import { extract, supplementFields } from './skills/repair-intake/index.mjs'
+import { TRADE_NAMES, matchTrades, UNAVAILABLE } from './skills/dispatch-schedule-matcher/index.mjs'
 import {
   findDraftIssues, MANAGER_REVIEW_SUFFIX, NOTICE_TEMPLATE_VERSION,
 } from './skills/notice-template-validator/index.mjs'
@@ -111,15 +112,16 @@ async function refreshNotice(ticket, agents) {
 
 // 课堂审核只更改本地版本状态，所有分支均无发送通道。
 export function reviewDraft(ticket, action, revision, text) {
-  if (!ticket.notice || revision !== ticket.noticeRevision) throw Error('草稿已更新，请查看最新版本')
-  if (action === '保存修改') {
+  const first = !ticket.notice && ticket.reviewState === '需人工起草' && action === '人工起草'
+  if ((!ticket.notice && !first) || revision !== (ticket.noticeRevision || 0)) throw Error('草稿已更新，请查看最新版本')
+  if (first || action === '保存修改') {
     const draft = text?.trim()
     if (!draft || draft.length > 500) throw Error('请填写 1 至 500 字的草稿')
-    if (draft === ticket.notice.draft) throw Error('请先修改草稿')
+    if (draft === ticket.notice?.draft) throw Error('请先修改草稿')
     const invalid = checkOutput('notice', { draft }, ticket.fields)
     if (invalid) throw Error(invalid)
     ticket.notice = { draft }
-    recordDraft(ticket, draft, { previousRevision: revision }, '管家修改')
+    recordDraft(ticket, draft, { previousRevision: revision }, first ? '人工起草' : '管家修改')
     return
   }
   if (ticket.reviewState !== '待审核' || !['审核通过', '退回修改'].includes(action)) {
@@ -134,6 +136,7 @@ export function reviewDraft(ticket, action, revision, text) {
 export function auditReport(ticket) {
   return {
     ticketId: ticket.id, stage: ticket.stage, simulated: true,
+    parentId: ticket.parentId, childIds: ticket.childIds?.slice(),
     noticeRevision: ticket.noticeRevision || 0, reviewState: ticket.reviewState,
     records: structuredClone(ticket.log),
   }
@@ -143,13 +146,22 @@ export function describeTrappedLifts(fields) {
   return fields.trappedLifts.map(({ location, impact }) => location + '（' + impact + '）').join('、')
 }
 
+export function describeIncidents(fields) {
+  return fields.incidents.map(({ location, fault, impact }) =>
+    [location || '位置待核实', fault, impact || (fault === '电梯困人' ? '人数待核实' : '范围待核实')].join(' · ')).join('；')
+}
+
 export function intakeAlert(fields) {
+  if (fields.incidents && fields.incidents.length !== fields.trappedLifts?.length) {
+    return '多项险情，请分别核实。' + describeIncidents(fields)
+  }
   return fields.trappedLifts ? '多部电梯困人，请立即逐梯核实。' + describeTrappedLifts(fields) :
     '受理时发现险情，请立即核实'
 }
 
 // 仅在审计记录保留业务字段组成的摘要，不保存包含联系方式的原始报修文本。
 function summarize(fields) {
+  if (fields.incidents) return describeIncidents(fields) + (fields.money ? '，涉及费用或赔偿' : '')
   return [
     fields.trappedLifts ? describeTrappedLifts(fields) : fields.location || '位置待补充',
     fields.fault || '现象待补充', !fields.trappedLifts && (fields.impact || '范围待补充'),
@@ -158,12 +170,21 @@ function summarize(fields) {
 }
 
 function routeReason(ticket) {
+  if (ticket.fields.incidents && ticket.fields.incidents.length !== ticket.fields.trappedLifts?.length) {
+    return '含多项险情，请管家分别核实位置、影响和工种，分单处理。'
+  }
   if (ticket.fields.trappedLifts) return '多部电梯困人，请管家逐梯核实位置和人数，分别派工。'
   if (ticket.fields.questions.length) return '信息缺失，先追问再派工'
   if (!ticket.owner || !ticket.risk) return '研判异常，请管家核实'
   if (ticket.owner.scope === '待核实') return '责任不清，需现场确认'
   if (!ticket.dispatch || ticket.dispatch.candidate === '无人可派') return '由管家手动派工'
   return '已推荐工种和接单人，等待管家确认'
+}
+
+async function recommend(ticket, agents) {
+  const input = { fault: ticket.fields.fault, scope: ticket.owner.scope, level: ticket.risk.level }
+  ticket.dispatch = await invoke(ticket, agents, 'dispatch', input)
+  ticket.stage = ticket.dispatch && ticket.dispatch.candidate !== UNAVAILABLE ? '待确认派工' : '待人工核实'
 }
 
 async function processTicket(ticket, agents, onAlert) {
@@ -191,12 +212,10 @@ async function processTicket(ticket, agents, onAlert) {
   ticket.risk = risk
   if (fields.questions.length) {
     ticket.stage = '待补充'
-  } else if (fields.trappedLifts || !owner || !risk || owner.scope === '待核实') {
+  } else if (fields.incidents || !owner || !risk || owner.scope === '待核实') {
     ticket.stage = '待人工核实'
   } else {
-    const input = { fault: fields.fault, scope: owner.scope, level: risk.level }
-    ticket.dispatch = await invoke(ticket, agents, 'dispatch', input)
-    ticket.stage = ticket.dispatch && ticket.dispatch.candidate !== '无人可派' ? '待确认派工' : '待人工核实'
+    await recommend(ticket, agents)
   }
   ticket.reason = routeReason(ticket)
   audit(ticket, 'router', ticket.stage, ticket.reason, {
@@ -222,19 +241,123 @@ export async function supplement(ticket, detail, agents, onAlert = () => {}) {
   return processTicket({ ...ticket, fields, log: [...ticket.log] }, agents, onAlert)
 }
 
+export function reviewKind(ticket) {
+  if (ticket.stage !== '待人工核实') return null
+  if (ticket.needsFollowup) return '补交回访'
+  if (ticket.fields.incidents) return '分单核实'
+  if (!ticket.owner || !ticket.risk || ticket.owner.scope === '待核实') return '核实研判'
+  return '协调增援'
+}
+
+// 管家选择模拟核实记录。限定可选依据，避免向审计和本地看板写入自由文本。
+export const evidenceOptions = Object.freeze({
+  核实研判: ['现场查验设施边界', '核对物业设备台账', '值班员现场复核'],
+  协调增援: ['已核对增援班组工种与在岗状态'],
+  补交回访: ['复查维修记录并再次回访'],
+  分单核实: ['已逐项核对报修记录'],
+})
+
+export function backupTrades(ticket) {
+  const matched = matchTrades(ticket.fields.fault).map(item => item.trade)
+  return matched.length ? matched : [...TRADE_NAMES]
+}
+
+function managerRecord(ticket, action, evidence, input, output = {}) {
+  audit(ticket, '管家演示', action, evidence, {
+    input: { ...input, evidence }, output: { ...output, stage: ticket.stage }, rule: action,
+  })
+}
+
+export async function resolveManual(ticket, decision, agents) {
+  const kind = reviewKind(ticket)
+  if (!kind || kind === '分单核实' || !evidenceOptions[kind].includes(decision?.evidence)) {
+    throw Error('请按当前阶段核实并选择依据')
+  }
+  const { evidence, scope, level, trade, proof, feedback } = decision
+  const input = { previousStage: ticket.stage, scope: ticket.owner?.scope, level: ticket.risk?.level }
+  if (kind === '补交回访') {
+    if (typeof proof !== 'boolean' || !['已解决', '未解决', '未回复'].includes(feedback)) {
+      throw Error('请补交完工凭据状态和住户反馈')
+    }
+    await checkCompletion(ticket, agents, { proof, feedback })
+    ticket.reason = ticket.needsFollowup ? '仍需核实回访反馈与完工凭据' : ''
+    managerRecord(ticket, kind, evidence, input, { proof, feedback })
+  } else if (kind === '核实研判') {
+    const checkedScope = ticket.owner && ticket.owner.scope !== '待核实' ? ticket.owner.scope : scope
+    const checkedLevel = ticket.risk?.level || level
+    if (!['公共', '户内'].includes(checkedScope) || !['普通', '急修'].includes(checkedLevel) ||
+        (ticket.fields.urgent && checkedLevel !== '急修') ||
+        (scope && scope !== checkedScope) || (level && level !== checkedLevel)) {
+      throw Error('请核实责任和分级，不可覆盖已有明确结论或下调险情')
+    }
+    if (ticket.owner?.scope !== checkedScope) ticket.owner = { scope: checkedScope, basis: '管家核实 · ' + evidence }
+    if (!ticket.risk) ticket.risk = { level: checkedLevel, basis: '管家核实 · ' + evidence }
+    managerRecord(ticket, kind, evidence, input, { scope: checkedScope, level: checkedLevel })
+    await recommend(ticket, agents)
+    ticket.reason = routeReason(ticket)
+    audit(ticket, 'router', ticket.stage, ticket.reason, {
+      rule: '核实后重新匹配', input: { scope: checkedScope, level: checkedLevel }, output: { stage: ticket.stage },
+    })
+  } else {
+    if (!backupTrades(ticket).includes(trade)) throw Error('增援工种与故障不匹配')
+    // 增援班组独立于常规值班表，只提名，不自动派出。
+    ticket.dispatch = { trade, candidate: '模拟增援班组 · ' + trade, backup: true }
+    ticket.stage = '待确认派工'
+    ticket.reason = '已核实增援班组，等待管家确认'
+    managerRecord(ticket, kind, evidence, input, ticket.dispatch)
+  }
+  await refreshNotice(ticket, agents)
+}
+
+export async function splitTicket(ticket, evidence, agents) {
+  if (reviewKind(ticket) !== '分单核实' || !evidenceOptions.分单核实.includes(evidence)) {
+    throw Error('请先逐项核实待拆分的险情')
+  }
+  const children = await Promise.all(ticket.fields.incidents.map(item => {
+    const child = {
+      id: crypto.randomUUID(), parentId: ticket.id, log: [], stage: '已受理', alerted: ticket.alerted,
+      fields: { ...structuredClone(item), urgent: true, money: ticket.fields.money },
+    }
+    managerRecord(child, '分单受理', '沿用原单值班提醒', { parentId: ticket.id }, { alerted: child.alerted })
+    return processTicket(child, agents, () => {})
+  }))
+  ticket.childIds = children.map(child => child.id)
+  ticket.stage = '分单处理中'
+  ticket.reason = '请逐单确认处理结果。全部子单结单后，由管家确认原单结单。'
+  managerRecord(ticket, '分单核实', evidence, { previousStage: '待人工核实' }, { childIds: ticket.childIds })
+  await refreshNotice(ticket, agents)
+  return children
+}
+
+export async function closeParent(ticket, children, agents) {
+  if (ticket.stage !== '分单处理中' || !ticket.childIds?.length || !ticket.childIds.every(id =>
+    children.some(child => child.id === id && child.parentId === ticket.id && child.stage === '已结单'))) {
+    throw Error('请先核实全部关联子单均已结单')
+  }
+  ticket.stage = '已结单'
+  ticket.reason = '全部子单已结单'
+  managerRecord(ticket, '确认原单结单', ticket.reason, { previousStage: '分单处理中', childIds: ticket.childIds })
+  await refreshNotice(ticket, agents)
+}
+
+async function checkCompletion(ticket, agents, review) {
+  const result = await invoke(ticket, agents, 'followup', review)
+  if (review.feedback === '未解决' && result?.suggestion === '返修') {
+    ticket.stage = '待确认返修'
+  } else if (review.proof === true && review.feedback === '已解决' && result?.suggestion === '结单') {
+    ticket.stage = '待确认结单'
+  } else {
+    ticket.stage = '待人工核实'
+  }
+  ticket.needsFollowup = ticket.stage === '待人工核实'
+}
+
 export async function advance(ticket, action, agents, review = {}) {
   const previousStage = ticket.stage
   if (previousStage === '待确认派工' && action === '确认派工') {
     ticket.stage = '已派工'
   } else if (previousStage === '已派工' && action === '核验回访') {
-    const result = await invoke(ticket, agents, 'followup', review)
-    if (review.feedback === '未解决' && result?.suggestion === '返修') {
-      ticket.stage = '待确认返修'
-    } else if (review.proof === true && review.feedback === '已解决' && result?.suggestion === '结单') {
-      ticket.stage = '待确认结单'
-    } else {
-      ticket.stage = '待人工核实'
-    }
+    await checkCompletion(ticket, agents, review)
   } else if (previousStage === '待确认结单' && action === '确认结单') {
     ticket.stage = '已结单'
   } else if (previousStage === '待确认返修' && action === '确认返修') {
