@@ -33,6 +33,14 @@ console.log(verifyCompletion(context).code) // WRONG_TICKET
 
 ## 判定顺序
 
+### 从模拟批次关联资料
+
+`associateCompletionRecords({ ticketId, repairId }, { repairs, proofs, callbacks })` 可独立调用。三类资料均以数组传入，无资料时传空数组。工具从可信的工单号和派工轮次筛出维修与回访，再用维修记录的凭据号查找同单、同轮的凭据，并交给 `verifyCompletion` 复核回访引用与凭据状态。
+
+返回 `{ records, code }`。同轮有多份维修记录或回访记录，或同轮同凭据号命中多份凭据时，返回 `records: null` 和对应的 `AMBIGUOUS_REPAIR`、`AMBIGUOUS_CALLBACK` 或 `AMBIGUOUS_PROOF`，由管家核实来源。批次字段格式错误时返回 `INVALID_BATCH`。调用方可将关联出的 `records` 传给现有回访流程，调度器仍从工单日志独立确定本轮编号。见[批次关联测试](../../tests/followup-batch.test.mjs)。
+
+### 回访核验
+
 1. 逐一比对工单号与维修轮次，核查是否完工。其他子单的资料、返修前的记录、找不到的引用、互不相同或空白的凭据号都转人工核实。即使反馈为“未解决”，也不能据别单反馈返修。
 2. 本轮明确未解决时建议返修。没有凭据且维修和回访均未引用凭据时，允许确认返修，禁止结单。确认返修保留工单号，重新派工产生新轮次。
 3. 仅当三份记录相符、凭据已核实且反馈为“已解决”时才建议结单。未回复、资料缺失等情况给出补交指引。管家确认结单或返修前，系统再次核验最近一轮记录。

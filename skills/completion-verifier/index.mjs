@@ -3,6 +3,37 @@ const replies = new Set(['已解决', '未解决', '未回复'])
 const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value)
 const stop = (code, reason) => ({ code, reason, canClose: false, needsRework: false })
 
+// 从演示批次中组装待验资料。先按可信的派工锚点筛选，再按凭据号查找。
+export function associateCompletionRecords(context, batch) {
+  const { ticketId, repairId } = context ?? {}
+  if (!validId(ticketId) || !validId(repairId)) {
+    return { records: null, code: 'NO_DISPATCH' }
+  }
+
+  const { repairs, proofs, callbacks } = batch ?? {}
+  if (![repairs, proofs, callbacks].every(Array.isArray)) {
+    return { records: null, code: 'INVALID_BATCH' }
+  }
+
+  const sameDispatch = row => row?.ticketId === ticketId && row.repairId === repairId
+  const matchingRepairs = repairs.filter(sameDispatch)
+  const matchingCallbacks = callbacks.filter(sameDispatch)
+  if (matchingRepairs.length > 1 || matchingCallbacks.length > 1) {
+    return { records: null, code: matchingRepairs.length > 1 ? 'AMBIGUOUS_REPAIR' : 'AMBIGUOUS_CALLBACK' }
+  }
+
+  const [repair = null] = matchingRepairs
+  const [callback = null] = matchingCallbacks
+  const proofId = repair?.proofId
+  const matchingProofs = validId(proofId)
+    ? proofs.filter(row => sameDispatch(row) && row.proofId === proofId)
+    : []
+  if (matchingProofs.length > 1) return { records: null, code: 'AMBIGUOUS_PROOF' }
+
+  const records = { repair, proof: matchingProofs[0] ?? null, callback }
+  return { records, code: verifyCompletion({ ticketId, repairId, records }).code }
+}
+
 export function verifyCompletion(context) {
   const { ticketId, repairId, records } = context ?? {}
   const { repair, proof, callback } = records ?? {}
