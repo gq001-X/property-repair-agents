@@ -8,6 +8,7 @@ import { agentNames } from '../board.mjs'
 import { NOTICE_TEMPLATE_VERSION, NOTICE_TEMPLATES } from '../skills/notice-template-validator/index.mjs'
 import { PRIORITY_RULES } from '../skills/emergency-triage-matcher/index.mjs'
 import { urgentCases, ordinaryCases, boundaryCases } from './case12.samples.mjs'
+import { summarizeAuthors } from '../tools/verify-authors.mjs'
 
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8')
 
@@ -54,6 +55,19 @@ test('验收入口、架构节点、五个组员 PR 和组长提交可定位', (
   assert.equal(architecture.split('```mermaid').length - 1, 2)
   for (const n of [1, 2, 3, 4, 5]) assert.ok(team.includes('/property-repair-agents/pull/' + n + ')'))
   assert.match(team, /property-repair-agents\/commit\/[0-9a-f]{40}/)
+  const oldName = 'gcw_tq7Umr8M'
+  const history = [...team.matchAll(/^\| \[[0-9a-f]{7}\]\(https:\/\/github\.com\/gq001-X\/property-repair-agents\/commit\/([0-9a-f]{40})\)/gm)]
+    .map(([, sha]) => [sha, oldName])
+  assert.equal(history.length, 7)
+  const summary = summarizeAuthors([...history, ['a'.repeat(40), 'GQzyy'], ['b'.repeat(40), 'TZT']])
+  assert.equal(summary.complete, true)
+  assert.deepEqual([...summary.counts], [['GQzyy', 8], ['TZT', 1]])
+  const unknown = summarizeAuthors([...history, ['c'.repeat(40), oldName]])
+  assert.equal(unknown.complete, false)
+  assert.equal(unknown.counts.get(oldName), 1)
+  const mismatch = summarizeAuthors([[history[0][0], 'TZT'], ...history.slice(1)])
+  assert.equal(mismatch.complete, false)
+  assert.equal(mismatch.counts.get('TZT'), 1)
   for (const file of ['README.md', '合作接口.md', 'doc/系统架构与流程.md', 'doc/团队贡献与答辩.md', 'doc/验收清单.md']) {
     const current = new URL('../' + file, import.meta.url)
     for (const [, path] of read(file).matchAll(/\]\(([^)]+)\)/g)) {
