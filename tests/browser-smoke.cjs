@@ -2,6 +2,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs/promises')
 async function test() {
+  const { reports, notices } = await import('./recheck.samples.mjs')
   const browser=await chromium.launch({channel:'chrome', headless:true})
   try {
     console.log('Chrome',browser.version())
@@ -182,6 +183,42 @@ async function test() {
         assert.equal(await t('#version'), 'V2 · 审核通过')
       }
 
+      // 逐条对照页面和执行记录。JSON 下载由前后的返修、审核和分单场景单独验证。
+      await reset(true)
+      for (const [id, text, expected] of reports) {
+        await enter(text)
+        const urgent = expected !== '普通'
+        const rule = !urgent ? 'P-NORMAL' : expected === '分单' ? 'P-01' : expected
+        assert.equal((await t('#decision')).match(/规则 ([\w-]+)/)?.[1], rule, id)
+        assert.equal(Boolean(await t('#alert')), urgent, id)
+        const reminders = p.locator('#logs li strong').filter({hasText: '模拟值班提醒'})
+        assert.equal(await reminders.count(), Number(urgent), id)
+        await fit()
+        if (expected === '分单') {
+          assert.match(await t('#alert'), /多项险情.*一号楼电梯.*二号楼.*停电/, id)
+          assert.equal(await t('#stage'), '待人工核实', id)
+        }
+        if (id === 'A4') assert.match(await t('#facts'), /灯坏/, id)
+      }
+      for (const [id, text, expected] of notices) {
+        await enter('三楼走廊灯坏了')
+        const before = await t('#logs')
+        const original = await t('#draft')
+        await click('编辑草稿')
+        await p.locator('#revision').fill(original + text)
+        await click('保存修改')
+        if (expected === '拦截') {
+          assert.match(await t('#reviewMessage'), /费用|到场时间/, id)
+          assert.equal(await t('#draft'), original, id)
+          assert.equal(await t('#version'), 'V1 · 待审核', id)
+          assert.equal(await t('#logs'), before, id)
+        } else {
+          assert.equal(await t('#draft'), original + text, id)
+          assert.equal(await t('#version'), 'V2 · 待审核', id)
+        }
+        await fit()
+      }
+      console.log(viewport.width, '报修与告知复核通过', reports.length + notices.length)
       await reset(true)
       const parent = await enter('三号楼电梯里有两人被困，二号楼整栋停电')
       const original = await download()
@@ -261,7 +298,7 @@ async function test() {
       assert.equal(await t('#total'), '0')
       assert.ok(await p.locator('#welcome').isVisible())
       assert.deepEqual(errors,[])
-      console.log(viewport.width,'原七项与本轮九项复测、分单、增援、协作日志、回访、筛选、刷新恢复和 JSON 导出通过')
+      console.log(viewport.width,'前两轮七项与九项复测、分单、增援、协作日志、回访、筛选、刷新恢复和 JSON 导出通过')
       await p.close()
     }
   } finally {await browser.close()}

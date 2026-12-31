@@ -15,7 +15,7 @@ const SIGNAL_DEFINITIONS = Object.freeze([
   Object.freeze({
     key: 'gasLeak',
     label: '燃气泄漏',
-    pattern: /(?:燃气|煤气|天然气)(?:管道|管|灶)?(?:泄漏|泄露|漏气|味|有异味)/g,
+    pattern: /(?:燃气|煤气|天然气)(?:管道|管线|管|灶)?\s*(?:(?:(?:正在|一直在?|持续在?|在)\s*)?(?:泄漏|泄露|漏气)|味|有异味)/g,
   }),
   Object.freeze({
     key: 'smokeOrFire',
@@ -47,6 +47,9 @@ const SIGNAL_DEFINITIONS = Object.freeze([
 const CLAUSE_BOUNDARY = /(?:[，,。.!！?？;；\n\r]+|但是|不过|而是|但|却|只是|结果|现在|同时|(?=外面|外边|门外|电梯外|轿厢外))/
 const NEGATION_BEFORE = /(?:没有|没发生|未见|未发现|未发生|不存在|并非|不是|已(?:经)?排除|不再|无|未|没)(?:发现|发生|出现|任何|人员|人|被|大面积|明显|持续|大量|电梯|轿厢|的)*$/
 const NEGATION_AFTER = /^(?:情况|险情|问题|现象)?(?:已|已经)?(?:排除|解除|确认无|不存在|没有发生|恢复供电|修好)/
+
+// 否定“闻到”仅影响紧邻的气味，不抹去同句的漏气事实或其他分句的险情。
+const NO_GAS_SMELL = /(?:(?:没有|没|未曾|未|不再)(?:闻到|闻见|嗅到)|闻不到)(?:任何|一股|明显|很浓|刺鼻|的)*$/
 
 // 只在困人信号前识别被否定的乘客，避免把否定扩展到相邻的其他险情。
 const NO_PASSENGER = /(?:没有|未见|未发现|没发现|未有|不存在|排除|无|没)有?(?:任何|一[名个位])?(?:乘客|人员|住户|业主|居民|老人|小孩|孩子|人)被?$/
@@ -152,6 +155,7 @@ function isNegated(clause, start, end, key) {
   const before = clause.slice(Math.max(0, start - 12), start).replace(/\s+/g, '')
   const after = clause.slice(end, Math.min(clause.length, end + 8)).replace(/\s+/g, '')
   return NEGATION_BEFORE.test(before) || NEGATION_AFTER.test(after) ||
+    (key === 'gasLeak' && clause.slice(start, end).endsWith('味') && NO_GAS_SMELL.test(before)) ||
     (key === 'elevatorTrap' && NO_PASSENGER.test(before))
 }
 
