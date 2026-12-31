@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { followup } from '../agents/followup.mjs'
 import { advance, intake } from '../core.mjs'
 import { demo } from '../demo.mjs'
+import { completionContext, sampleRecords } from '../completion.mjs'
 import { verifyCompletion } from '../skills/completion-verifier/index.mjs'
 
 const agents = { ...demo, followup }
@@ -19,13 +20,12 @@ const scenarios = [
 
 for (const [name, proof, feedback, suggestion, stage] of scenarios) {
   test(name, async () => {
-    const review = Object.freeze({ proof, feedback })
-    assert.deepEqual(followup(review), { suggestion })
-
     const ticket = await intake('三楼走廊灯坏了', agents)
     const id = ticket.id
     await advance(ticket, '确认派工', agents)
-    await advance(ticket, '核验回访', agents, review)
+    const records = sampleRecords(ticket, proof, feedback)
+    assert.deepEqual(followup(completionContext(ticket, { records })), { suggestion })
+    await advance(ticket, '核验回访', agents, { records })
 
     assert.equal(ticket.stage, stage)
     const entry = ticket.log.find(({ agent }) => agent === 'followup')
@@ -45,16 +45,19 @@ for (const [name, proof, feedback, suggestion, stage] of scenarios) {
   })
 }
 
-test('完工核验器可独立调用并区分未回复与未知反馈', () => {
-  assert.deepEqual(verifyCompletion({ proof: true, feedback: '未回复' }), {
-    hasProof: true,
-    feedback: '未回复',
-  })
-  assert.deepEqual(verifyCompletion({}), { hasProof: false, feedback: null })
+test('完工核验器可独立调用并区分未回复与未知反馈', async () => {
+  const ticket = await intake('三楼走廊灯坏了', agents)
+  await advance(ticket, '确认派工', agents)
+  const records = sampleRecords(ticket, true, '未回复')
+  const ctx = completionContext(ticket, { records })
+  assert.equal(verifyCompletion(ctx).code, 'NO_REPLY')
+  records.callback.feedback = '未知'
+  assert.equal(verifyCompletion(completionContext(ticket, { records })).code, 'INVALID_REPLY')
+  assert.equal(verifyCompletion({}).canClose, false)
   assert.deepEqual(followup({ feedback: '已解决' }), { suggestion: '补资料' })
 })
 
-test('调度器收到缺少 proof 字段的回访任务时留痕并转人工', async () => {
+test('调度器收到未附记录的回访任务时留痕并转人工', async () => {
   const ticket = await intake('三楼走廊灯坏了', agents)
   await advance(ticket, '确认派工', agents)
   await advance(ticket, '核验回访', agents, { feedback: '已解决' })

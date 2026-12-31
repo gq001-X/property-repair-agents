@@ -1,3 +1,4 @@
+import { sampleRecords } from '../completion.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { intake, advance, reviewDraft, supplement, auditReport, validate } from '../core.mjs'
@@ -73,7 +74,7 @@ test('工单记录按序保存受限输入、规则、审核、草稿快照和�
   assert.throws(() => reviewDraft(ticket, '审核通过', 2))
   await advance(ticket, '确认派工', demo)
   assert.equal(ticket.reviewState, '待审核')
-  await advance(ticket, '核验回访', demo, { proof: true, feedback: '未解决' })
+  await advance(ticket, '核验回访', demo, { records: sampleRecords(ticket, true, '未解决') })
   await advance(ticket, '确认返修', demo)
   const report = auditReport(ticket)
   assert.doesNotMatch(JSON.stringify(report), /张三|138-0000|13800000000|abc@/)
@@ -116,7 +117,7 @@ test('异常模块不能下调已识别的急修或绕过赔偿复核', async ()
 test('回访模块失败时保留人工核实，禁止越过核验确认返修', async () => {
   const ticket = await intake('三楼走廊灯坏了', demo)
   await advance(ticket, '确认派工', demo)
-  await advance(ticket, '核验回访', { ...demo, followup: () => null }, { proof: true, feedback: '未解决' })
+  await advance(ticket, '核验回访', { ...demo, followup: () => null }, { records: sampleRecords(ticket, true, '未解决') })
   assert.equal(ticket.stage, '待人工核实')
   await assert.rejects(advance(ticket, '确认返修', demo))
 })

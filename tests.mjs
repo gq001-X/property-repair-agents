@@ -1,3 +1,4 @@
+import { sampleRecords } from './completion.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {extract,intake,advance,validate,invoke} from './core.mjs'
@@ -29,7 +30,7 @@ for(const [feedback,proof,result] of [['已解决',true,'待确认结单'],['未
   assert.equal(t.dispatch.trade,'电工')
   await assert.rejects(advance(t,'确认结单',demo))
   await advance(t,'确认派工',demo)
-  await advance(t,'核验回访',demo,{feedback,proof})
+  await advance(t,'核验回访',demo,{records:sampleRecords(t,proof,feedback)})
   assert.equal(t.stage,result)
   if(result==='待确认结单'){await advance(t,'确认结单',demo);assert.equal(t.stage,'已结单')}
   if(result==='待确认返修'){const id=t.id;await advance(t,'确认返修',demo);assert.equal(t.id,id);assert.equal(t.stage,'待确认派工')}
@@ -87,7 +88,7 @@ test('演示回访接入正式模块，住户未回复时禁止结单',async()=>
  assert.equal(demo.followup,followup)
  const t=await intake('三楼走廊灯坏了',demo)
  await advance(t,'确认派工',demo)
- await advance(t,'核验回访',demo,{proof:true,feedback:'未回复'})
+ await advance(t,'核验回访',demo,{records:sampleRecords(t,true,'未回复')})
  assert.equal(t.stage,'待人工核实')
  await assert.rejects(advance(t,'确认结单',demo))
 })

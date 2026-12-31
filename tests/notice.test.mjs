@@ -1,3 +1,4 @@
+import { sampleRecords } from '../completion.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { notice, reviewNotice } from '../agents/notice.mjs'
@@ -88,7 +89,7 @@ test('正常场景：派工确认前后草稿随阶段更新', async () => {
 test('正常场景：完工后草稿切换到结单话术', async () => {
   const t = await intake('三楼走廊灯坏了', agents)
   await advance(t, '确认派工', agents)
-  await advance(t, '核验回访', agents, { feedback: '已解决', proof: true })
+  await advance(t, '核验回访', agents, { records: sampleRecords(t, true, '已解决') })
   assert.equal(t.stage, '待确认结单')
   assert.match(t.notice.draft, /结单建议已提交/)
 

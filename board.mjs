@@ -1,3 +1,5 @@
+import { confirmable } from './completion.mjs'
+
 // 看板按原始报修计数。列表保留全部子单，避免拆分后丢失独立处理入口。
 export const BOARD_KEY = 'case12.repair.board.v1'
 export const agentNames = Object.freeze({
@@ -46,6 +48,14 @@ export function readBoard(storage) {
     (t.parentId && !byId.get(t.parentId)?.childIds?.includes(t.id)) ||
     (t.childIds && !t.childIds.every(id => byId.get(id)?.parentId === t.id)))) {
     throw Error('关联工单缺失')
+  }
+  // 旧版待确认记录没有单号核验依据，恢复后必须通过补交入口重新核验。
+  for (const t of tickets) {
+    if (['待确认结单', '待确认返修'].includes(t.stage) && !confirmable(t, t.stage.slice(1))) {
+      t.stage = '待人工核实'
+      t.needsFollowup = true
+      t.reason = '请按本轮维修记录重新核验完工资料'
+    }
   }
   return { tickets, activeId }
 }

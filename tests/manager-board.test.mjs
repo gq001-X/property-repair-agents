@@ -1,3 +1,4 @@
+import { sampleRecords } from '../completion.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -12,12 +13,14 @@ const mixed = '三号楼电梯里有两人被困，二号楼整栋停电'
 const splitProof = evidenceOptions.分单核实[0]
 const ownership = { evidence: evidenceOptions.核实研判[0], scope: '户内' }
 const backup = { evidence: evidenceOptions.协调增援[0], trade: '水暖工' }
-const feedback = { evidence: evidenceOptions.补交回访[0], proof: true, feedback: '已解决' }
+const feedback = (t, proof = true, answer = '已解决') => ({
+  evidence: evidenceOptions.补交回访[0], records: sampleRecords(t, proof, answer),
+})
 const copy = obj => JSON.parse(JSON.stringify(obj))
 
 async function finish(t) {
   await advance(t, '确认派工', demo)
-  await advance(t, '核验回访', demo, { proof: true, feedback: '已解决' })
+  await advance(t, '核验回访', demo, feedback(t))
   await advance(t, '确认结单', demo)
 }
 
@@ -106,13 +109,13 @@ for (const [proof, answer] of [[false, '已解决'], [true, '未回复']]) {
   test('回访资料不足不能改派或提前结单，可补交 · ' + proof + answer, async () => {
     const t = await intake(normal, demo)
     await advance(t, '确认派工', demo)
-    await advance(t, '核验回访', demo, { proof, feedback: answer })
+    await advance(t, '核验回访', demo, feedback(t, proof, answer))
     assert.equal(reviewKind(t), '补交回访')
     await assert.rejects(resolveManual(t, backup, demo))
-    await assert.rejects(resolveManual(t, { ...feedback, proof: 'true' }, demo))
-    await resolveManual(t, { ...feedback, proof, feedback: answer }, demo)
+    await assert.rejects(resolveManual(t, { evidence: evidenceOptions.补交回访[0], proof: 'true', feedback: '已解决' }, demo))
+    await resolveManual(t, feedback(t, proof, answer), demo)
     await assert.rejects(advance(t, '确认结单', demo))
-    await resolveManual(t, feedback, demo)
+    await resolveManual(t, feedback(t), demo)
     assert.equal(t.stage, '待确认结单')
     await advance(t, '确认结单', demo)
     assert.equal(t.stage, '已结单')
@@ -122,8 +125,8 @@ for (const [proof, answer] of [[false, '已解决'], [true, '未回复']]) {
 test('回访故障后补交未解决反馈，进入原单返修', async () => {
   const t = await intake(normal, demo)
   await advance(t, '确认派工', demo)
-  await advance(t, '核验回访', { ...demo, followup: () => null }, feedback)
-  await resolveManual(t, { ...feedback, feedback: '未解决' }, demo)
+  await advance(t, '核验回访', { ...demo, followup: () => null }, feedback(t))
+  await resolveManual(t, feedback(t, true, '未解决'), demo)
   assert.equal(t.stage, '待确认返修')
   await advance(t, '确认返修', demo)
   await finish(t)

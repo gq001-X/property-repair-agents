@@ -1,3 +1,4 @@
+import { sampleRecords } from '../completion.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
@@ -35,7 +36,7 @@ test('答辩演示的返修轨迹、版本和审计数量可重现', async () =>
   const id = t.id
   for (const feedback of ['未解决', '已解决']) {
     await advance(t, '确认派工', demo)
-    await advance(t, '核验回访', demo, { feedback, proof: true })
+    await advance(t, '核验回访', demo, { records: sampleRecords(t, true, feedback) })
     await advance(t, feedback === '未解决' ? '确认返修' : '确认结单', demo)
   }
   const report = auditReport(t)

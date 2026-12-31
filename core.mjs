@@ -4,6 +4,9 @@ import {
   findDraftIssues, MANAGER_REVIEW_SUFFIX, NOTICE_TEMPLATE_VERSION,
 } from './skills/notice-template-validator/index.mjs'
 
+import { verifyCompletion } from './skills/completion-verifier/index.mjs'
+import { completionContext, confirmable, latestCompletion } from './completion.mjs'
+
 export { extract }
 
 export const contracts = {
@@ -11,7 +14,7 @@ export const contracts = {
   priority: ['风险分级', ['fault', 'impact', 'urgent'], ['level', 'basis']],
   dispatch: ['建议派工', ['fault', 'scope', 'level'], ['trade', 'candidate']],
   notice: ['起草告知', ['fault', 'trade', 'money', 'stage'], ['draft']],
-  followup: ['核验回访', ['proof', 'feedback'], ['suggestion']],
+  followup: ['核验回访', ['ticketId', 'repairId', 'records'], ['suggestion']],
 }
 
 export function validate(job) {
@@ -49,6 +52,11 @@ function outputRule(name, output) {
 }
 
 function checkOutput(name, output, input) {
+  if (name === 'followup') {
+    const check = verifyCompletion(input)
+    const expected = check.canClose ? '结单' : check.needsRework ? '返修' : '补资料'
+    if (output.suggestion !== expected) return '回访建议与本轮核验不符'
+  }
   if (name === 'priority') {
     if (!['普通', '急修'].includes(output.level)) return '无效的紧急等级'
     if (input.urgent && output.level !== '急修') return '分级与受理险情冲突'
@@ -92,6 +100,7 @@ export async function invoke(ticket, agents, name, values, timeout = 3000) {
     } else {
       audit(ticket, name, '完成', JSON.stringify(result), {
         input: context, output: result, rule: outputRule(name, result),
+        ...(name === 'followup' && { verification: verifyCompletion(context) }),
       })
     }
     return result
@@ -273,15 +282,12 @@ export async function resolveManual(ticket, decision, agents) {
   if (!kind || kind === '分单核实' || !evidenceOptions[kind].includes(decision?.evidence)) {
     throw Error('请按当前阶段核实并选择依据')
   }
-  const { evidence, scope, level, trade, proof, feedback } = decision
+  const { evidence, scope, level, trade } = decision
   const input = { previousStage: ticket.stage, scope: ticket.owner?.scope, level: ticket.risk?.level }
   if (kind === '补交回访') {
-    if (typeof proof !== 'boolean' || !['已解决', '未解决', '未回复'].includes(feedback)) {
-      throw Error('请补交完工凭据状态和住户反馈')
-    }
-    await checkCompletion(ticket, agents, { proof, feedback })
-    ticket.reason = ticket.needsFollowup ? '仍需核实回访反馈与完工凭据' : ''
-    managerRecord(ticket, kind, evidence, input, { proof, feedback })
+    if (!decision.records) throw Error('请补交本轮维修记录、凭据和回访结果')
+    await checkCompletion(ticket, agents, decision)
+    managerRecord(ticket, kind, evidence, input, { verificationSeq: ticket.log.at(-1).seq })
   } else if (kind === '核实研判') {
     const checkedScope = ticket.owner && ticket.owner.scope !== '待核实' ? ticket.owner.scope : scope
     const checkedLevel = ticket.risk?.level || level
@@ -341,15 +347,13 @@ export async function closeParent(ticket, children, agents) {
 }
 
 async function checkCompletion(ticket, agents, review) {
-  const result = await invoke(ticket, agents, 'followup', review)
-  if (review.feedback === '未解决' && result?.suggestion === '返修') {
-    ticket.stage = '待确认返修'
-  } else if (review.proof === true && review.feedback === '已解决' && result?.suggestion === '结单') {
-    ticket.stage = '待确认结单'
-  } else {
-    ticket.stage = '待人工核实'
-  }
+  const context = completionContext(ticket, review)
+  const result = await invoke(ticket, agents, 'followup', context)
+  ticket.stage = result?.suggestion === '返修' ? '待确认返修'
+    : result?.suggestion === '结单' ? '待确认结单' : '待人工核实'
   ticket.needsFollowup = ticket.stage === '待人工核实'
+  const entry = latestCompletion(ticket)
+  ticket.reason = ticket.needsFollowup ? entry?.verification?.reason || entry?.basis || '请核实本轮维修记录' : ''
 }
 
 export async function advance(ticket, action, agents, review = {}) {
@@ -359,13 +363,15 @@ export async function advance(ticket, action, agents, review = {}) {
   } else if (previousStage === '已派工' && action === '核验回访') {
     await checkCompletion(ticket, agents, review)
   } else if (previousStage === '待确认结单' && action === '确认结单') {
+    if (!confirmable(ticket, action)) throw Error('请重新核对本轮完工资料')
     ticket.stage = '已结单'
   } else if (previousStage === '待确认返修' && action === '确认返修') {
+    if (!confirmable(ticket, action)) throw Error('请重新核对本轮回访记录')
     ticket.stage = '待确认派工'
   } else {
     throw Error('当前工单不允许该操作')
   }
-  ticket.reason = ticket.stage === '待人工核实' ? '请管家核实回访反馈与完工凭据' : ''
+  if (ticket.stage !== '待人工核实') ticket.reason = ''
   audit(ticket, '管家演示', action, ticket.stage, {
     input: { previousStage }, output: { stage: ticket.stage }, rule: action,
   })

@@ -90,6 +90,14 @@ main.wrap { padding-bottom:48px }
 #decision p { padding:9px 12px; background:#f3f7f8; border-radius:8px; font-size:14px }
 #decision strong { margin-right:10px }
 #decision .urgent { color:#872a07; background:#fff4ed }
+#completion { margin-top:14px; padding:12px 14px; border:1px solid var(--line); border-radius:10px; font-size:14px }
+#completion b { color:var(--teal); background:var(--pale); padding:2px 9px; border-radius:6px; font-size:13px }
+#completion[data-state="attention"] b { color:#873b10; background:#fff2e8 }
+#completion .unmatched { color:#873b10; font-weight:600 }
+#completion p { margin-top:6px; color:var(--muted) }
+#completion dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 16px; margin:9px 0 0 }
+#completion dt { color:var(--muted) }
+#completion dd { margin:0; overflow-wrap:anywhere }
 #reason:not(:empty) { margin-top:12px; font-weight:600 }
 #actions:not(:empty),#links:not(:empty) { margin-top:14px }
 #manual,#supplement { border-radius:10px; background:#f2f7f6; padding:15px; margin-top:14px }

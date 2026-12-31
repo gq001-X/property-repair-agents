@@ -3,6 +3,8 @@ import {
   describeIncidents, reviewKind, resolveManual, evidenceOptions, backupTrades, splitTicket, closeParent,
 } from './core.mjs'
 import { demo } from './demo.mjs'
+import { followupInstruction } from './agents/followup.mjs'
+import { lastDispatch, latestCompletion, sampleRecords } from './completion.mjs'
 import { inspectDispatch } from './agents/dispatch.mjs'
 import { MANAGER_REVIEW_SUFFIX } from './skills/notice-template-validator/index.mjs'
 import {
@@ -191,7 +193,11 @@ el('manual').onsubmit = event => {
       const children = await splitTicket(ticket, values.evidence, demo)
       for (const child of children) tickets.set(child.id, child)
     } else {
-      if ('proof' in values) values.proof = values.proof === '已补齐'
+      if ('proof' in values) {
+        values.records = sampleRecords(ticket, values.proof === '已补齐', values.feedback)
+        delete values.proof
+        delete values.feedback
+      }
       await resolveManual(ticket, values, demo)
     }
   })
@@ -236,6 +242,46 @@ function renderDecision() {
   el('reason').textContent = ticket.stage === '待确认派工' ? '' : ticket.reason
 }
 
+function renderCompletion() {
+  const region = el('completion')
+  region.replaceChildren()
+  const event = latestCompletion(ticket)
+  const pending = ticket.stage === '已派工'
+  region.hidden = !pending && !event
+  if (region.hidden) return
+  const check = event?.verification
+  const records = event?.input.records
+  const number = lastDispatch(ticket)
+  const title = piece('div', '')
+  title.className = 'line'
+  title.append(piece('strong', '完工核验 · ' + (number || '待核实')),
+    piece('b', pending ? '待回访' : check?.canClose ? '记录相符' : check?.needsRework ? '建议返修' : '待复核'))
+  region.dataset.state = pending ? 'waiting' : check?.canClose ? 'matched' : 'attention'
+  region.append(title)
+  if (pending) {
+    region.append(piece('p', '选择模拟回访结果，核对本单的维修记录、凭据和住户反馈。'))
+    return
+  }
+  if (ticket.needsFollowup) region.append(piece('p', followupInstruction(check?.code)))
+  if (!records) return
+  const rows = piece('dl', '')
+  for (const [label, row, note] of [
+    ['维修记录', records.repair, records.repair?.status],
+    ['完工凭据', records.proof, records.proof?.verified ? '已核实' : '未核实'],
+    ['回访结果', records.callback, records.callback?.feedback],
+  ]) {
+    const value = piece('dd', '')
+    const key = !row ? '未提供' : row.ticketId !== ticket.id ? '工单号不符'
+      : row.repairId !== number ? '维修轮次不符' : '本单 · ' + number
+    value.textContent = row ? [key, row.proofId || '无凭据号', note || '待核实'].join('  /  ') : key
+    if (!row || row.ticketId !== ticket.id || row.repairId !== number ||
+        !row.proofId || row.proofId !== records.proof?.proofId) value.className = 'unmatched'
+    rows.append(piece('dt', label), value)
+  }
+  region.append(rows)
+  if (!ticket.needsFollowup && check) region.append(piece('p', check.reason))
+}
+
 function renderActions() {
   const actions = el('actions')
   actions.replaceChildren()
@@ -247,8 +293,15 @@ function renderActions() {
       ['缺少完工凭据', false, '已解决'], ['住户未回复', true, '未回复'],
     ]
     for (const [title, proof, feedback] of choices) {
-      button(actions, title, () => run(() => advance(ticket, '核验回访', demo, { proof, feedback })))
+      button(actions, title, () => run(() => advance(ticket, '核验回访', demo, {
+        records: sampleRecords(ticket, proof, feedback),
+      })))
     }
+    button(actions, '模拟凭据串单', () => run(() => {
+      const records = sampleRecords(ticket, true, '已解决')
+      records.proof.ticketId = 'DEMO-OTHER'
+      return advance(ticket, '核验回访', demo, { records })
+    }))
   }
 }
 
@@ -292,7 +345,8 @@ function logItem(record) {
   const summary = document.createElement('small')
   summary.textContent = [new Date(record.time).toLocaleTimeString('zh-CN'), record.rule].filter(Boolean).join(' · ')
   const output = record.output
-  const detail = output?.basis || output?.draft || output?.suggestion || record.basis
+  const detail = record.verification ? output.suggestion + ' · ' + record.verification.reason
+    : output?.basis || output?.draft || output?.suggestion || record.basis
   li.append(title, summary, output?.trade ? output.trade + ' · ' + output.candidate : detail)
   return li
 }
@@ -398,6 +452,7 @@ function render() {
     else showAlert(fields.incidents ? intakeAlert(fields) : reason)
   }
   renderDecision()
+  renderCompletion()
   renderActions()
   renderLinks()
   renderManual()
