@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { followup } from '../agents/followup.mjs'
+import { followup, reviewFollowupBatch } from '../agents/followup.mjs'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { associateCompletionRecords } from '../skills/completion-verifier/index.mjs'
 import { advance, intake } from '../core.mjs'
 import { demo } from '../demo.mjs'
@@ -49,6 +51,11 @@ for (const [key, code] of [
     const batch = sampleBatch()
     batch[key].push({ ...batch[key][0] })
     assert.deepEqual(associateCompletionRecords(anchor, batch), { records: null, code })
+    const result = reviewFollowupBatch(anchor, batch)
+    assert.equal(result.records, null)
+    assert.equal(result.code, code)
+    assert.equal(result.suggestion, '补资料')
+    assert.match(result.instruction, /请管家核对本轮/)
   })
 }
 
@@ -85,4 +92,21 @@ test('本轮未回复或故障未解决的核验结果分别为补资料和返�
 test('缺少可信派工锚点或批次字段无效时拒绝关联', () => {
   assert.deepEqual(associateCompletionRecords({}, sampleBatch()), { records: null, code: 'NO_DISPATCH' })
   assert.deepEqual(associateCompletionRecords(anchor, {}), { records: null, code: 'INVALID_BATCH' })
+})
+
+test('答辩脚本可独立运行，复现原单返修重派、资料补全与人工结单', () => {
+  const script = fileURLToPath(new URL('../skills/completion-verifier/demo.mjs', import.meta.url))
+  const rows = execFileSync(process.execPath, [script], { encoding: 'utf8' })
+    .trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(new Set(rows.map(row => row.ticketId)).size, 1)
+  assert.notEqual(rows[0].repairId, rows[1].repairId)
+  assert.deepEqual(rows.map(row => [row.code, row.suggestion, row.stage]), [
+    ['REWORK', '返修', '待确认返修'],
+    ['NO_REPAIR', '补资料', '已派工'],
+    ['AMBIGUOUS_CALLBACK', '补资料', '已派工'],
+    ['MISSING_REFERENCE', '补资料', '已派工'],
+    ['NO_REPLY', '补资料', '已派工'],
+    ['MATCH', '结单', '待确认结单'],
+    ['MATCH', '结单', '已结单'],
+  ])
 })

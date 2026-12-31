@@ -15,6 +15,10 @@ description: 核对同一工单、本轮维修记录、完工凭据和住户回�
 
 ## 独立复现
 
+在仓库根目录运行 `node skills/completion-verifier/demo.mjs`，逐行查看模拟工单编号、派工轮次、核验码、建议及阶段。第一轮确认返修后，原工单编号保持不变，派工轮次更新。第二轮依次试验旧资料、重复回访、缺失凭据和住户未回复，最后补齐后由模拟管家确认结单。四次异常均为只读预检，工单阶段保持“已派工”。运行 `node --test tests/followup-batch.test.mjs` 可复核整段轨迹。
+
+接入方可调用 Agent 的 `reviewFollowupBatch(context, batch)` 获得 `{ records, code, suggestion, instruction }`，并在提交调度器前处理重复资料。正式调度入口继续调用 `followup(context)` 并接收 `{ suggestion }`。
+
 在仓库根目录运行 `node` 后逐行执行下列示例，或在工作台浏览器控制台执行。
 
 ```js
