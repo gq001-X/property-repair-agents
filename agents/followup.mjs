@@ -1,4 +1,4 @@
-import { verifyCompletion } from '../skills/completion-verifier/index.mjs'
+import { associateCompletionRecords, verifyCompletion } from '../skills/completion-verifier/index.mjs'
 
 // 回访员使用固定话术指明下一步，不把未核实的外部文字当作指令。
 const recovery = Object.freeze({
@@ -13,6 +13,10 @@ const recovery = Object.freeze({
   NO_PROOF: '请补齐并核实本轮完工凭据。',
   NO_REPLY: '请再次联系住户，记录实际反馈。',
   INVALID_REPLY: '请核实住户反馈并选择有效结果。',
+  INVALID_BATCH: '请检查批次是否包含维修、凭据和回访三类清单。',
+  AMBIGUOUS_REPAIR: '请管家核对本轮重复的维修记录，确认采用哪一份。',
+  AMBIGUOUS_PROOF: '请管家核对本轮同号的完工凭据，确认采用哪一份。',
+  AMBIGUOUS_CALLBACK: '请管家核对本轮重复的回访记录，确认实际反馈。',
 })
 
 export function followupInstruction(code) {
@@ -20,9 +24,26 @@ export function followupInstruction(code) {
 }
 
 // 建议不更改状态，管家在工作台确认后才会结单或返修。
+function suggestionFor(code) {
+  if (code === 'REWORK') return '返修'
+  if (code === 'MATCH') return '结单'
+  return '补资料'
+}
+
 export function followup(context) {
-  const check = verifyCompletion(context)
-  if (check.needsRework) return { suggestion: '返修' }
-  if (check.canClose) return { suggestion: '结单' }
-  return { suggestion: '补资料' }
+  return { suggestion: suggestionFor(verifyCompletion(context).code) }
+}
+
+// 批次接入方可先向管家展示核验结果，再将匹配资料提交给调度器。
+export function reviewFollowupBatch(context, batch) {
+  const { records, code } = associateCompletionRecords(context, batch)
+  const suggestion = suggestionFor(code)
+  return {
+    records,
+    code,
+    suggestion,
+    instruction: suggestion === '结单' ? '请管家确认结单。'
+      : suggestion === '返修' ? '请管家确认原单返修。'
+        : followupInstruction(code),
+  }
 }
